@@ -16,7 +16,9 @@ Schedule::command('report:daily-summary --slot=night')->dailyAt('21:00')->timezo
 Schedule::command('report:emi-due-reminder')->dailyAt('10:00')->timezone('Asia/Kolkata');
 Schedule::command('report:emi-due-reminder')->dailyAt('14:00')->timezone('Asia/Kolkata');
 
-Schedule::command('report:repair-status-reminder')->everyTwoHours()->timezone('Asia/Kolkata');
+// Repair status list: only twice in the day (12 PM and 3 PM India time).
+Schedule::command('report:repair-status-reminder')->dailyAt('12:00')->timezone('Asia/Kolkata');
+Schedule::command('report:repair-status-reminder')->dailyAt('15:00')->timezone('Asia/Kolkata');
 
 Schedule::command('report:promise-to-pay-reminder')->dailyAt('10:00')->timezone('Asia/Kolkata');
 
