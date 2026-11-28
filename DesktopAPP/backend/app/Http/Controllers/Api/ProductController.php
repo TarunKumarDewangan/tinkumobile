@@ -49,6 +49,17 @@ class ProductController extends Controller
             $query->where('category_id', $request->category_id);
         }
 
+        // Product type filter: new mobile / 2nd hand mobile / everything else
+        $newId = \App\Models\Category::mobileNewId();
+        $oldId = \App\Models\Category::mobileOldId();
+        if ($request->type === 'new_mobile') {
+            $query->where('category_id', $newId ?? 0);
+        } elseif ($request->type === 'second_hand') {
+            $query->where('category_id', $oldId ?? 0);
+        } elseif ($request->type === 'other') {
+            $query->whereNotIn('category_id', array_values(array_filter([$newId, $oldId])) ?: [0]);
+        }
+
         // Group identical-config units (same model/ram/storage/color) that
         // each carry their own distinct IMEI — e.g. 5 physical units of the
         // exact same phone — into one row with a count, instead of forcing
@@ -60,7 +71,7 @@ class ProductController extends Controller
             // Grouping needs every matching row in hand at once (not just one
             // page) to count correctly — capped defensively so an overly
             // broad search can't pull the whole catalogue into memory.
-            $all = $query->limit(500)->get();
+            $all = $query->limit(2000)->get();
             $unitsByProduct = $this->stickerStockUnits($all, $shopId, $search);
             $groups = [];
             $ungrouped = [];
@@ -112,16 +123,63 @@ class ProductController extends Controller
 
             // a "group" of one phone is just that phone
             $groups = array_map(fn($g) => !empty($g['units']) && $g['count'] === 1 ? $g['units'][0] : $g, $groups);
-            $rows = array_merge(array_values($groups), $ungrouped);
+            $rows = $this->withStickerStatus(array_merge(array_values($groups), $ungrouped), $all, $unitsByProduct, $shopId, $newId, $oldId);
             return response()->json(['data' => $rows, 'current_page' => 1, 'last_page' => 1]);
         }
 
         $page = $query->paginate($request->per_page ?? 20);
         $unitsByProduct = $this->stickerStockUnits($page->getCollection(), $shopId, $search);
-        $page->setCollection($page->getCollection()->flatMap(
-            fn($p) => !empty($unitsByProduct[$p->id]) ? $unitsByProduct[$p->id] : [$p]
-        )->values());
+        $products = $page->getCollection();
+        $page->setCollection(collect($this->withStickerStatus(
+            $products->flatMap(fn($p) => !empty($unitsByProduct[$p->id]) ? $unitsByProduct[$p->id] : [$p])->values()->all(),
+            $products, $unitsByProduct, $shopId, $newId, $oldId
+        )));
         return response()->json($page);
+    }
+
+    /**
+     * Add `type` (new_mobile | second_hand | other), `stock` and `status`
+     * (in_stock | sold | out_of_stock) to every sticker-list row.
+     * New-mobile phones come as in-stock units (one per IMEI); every other
+     * product's stock is its inventory count (scoped to the user's shop).
+     */
+    private function withStickerStatus(array $rows, $products, array $unitsByProduct, $shopId, $newId, $oldId): array
+    {
+        $ids = collect($products)->pluck('id');
+        $stock = \App\Models\Inventory::whereIn('product_id', $ids)
+            ->when($shopId, fn($q) => $q->where('shop_id', $shopId))
+            ->selectRaw('product_id, SUM(stock) as qty')
+            ->groupBy('product_id')
+            ->pluck('qty', 'product_id');
+
+        $typeOf = fn($catId) => $catId == $newId && $newId ? 'new_mobile' : ($catId == $oldId && $oldId ? 'second_hand' : 'other');
+
+        return array_map(function ($row) use ($stock, $typeOf) {
+            $isModel = $row instanceof \Illuminate\Database\Eloquent\Model;
+            $get = fn($k) => $isModel ? $row->getAttribute($k) : ($row[$k] ?? null);
+            $type = $typeOf($get('category_id'));
+
+            if ($get('is_unit')) {
+                $qty = 1;                                     // an unsold phone
+            } elseif ($get('is_group') && $get('units')) {
+                $qty = (int) $get('count');                   // unsold phones of one config
+            } elseif ($get('is_group')) {
+                $qty = (int) collect($get('product_ids'))->sum(fn($id) => max(0, (int) ($stock[$id] ?? 0)));
+            } elseif ($type === 'new_mobile') {
+                $qty = 0;                                     // model with no unsold phone left
+            } else {
+                $qty = max(0, (int) ($stock[$get('id')] ?? 0));
+            }
+            $status = $qty > 0 ? 'in_stock' : ($type === 'other' ? 'out_of_stock' : 'sold');
+
+            if ($isModel) {
+                $row->setAttribute('type', $type);
+                $row->setAttribute('stock', $qty);
+                $row->setAttribute('status', $status);
+                return $row;
+            }
+            return array_merge($row, ['type' => $type, 'stock' => $qty, 'status' => $status]);
+        }, $rows);
     }
 
     /**

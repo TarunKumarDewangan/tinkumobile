@@ -139,4 +139,31 @@ class StickerStockUnitsTest extends TestCase
         $single = collect($rows)->firstWhere('imei', '333333333333333');
         $this->assertTrue($single['is_unit']);
     }
+
+    public function test_rows_carry_type_and_status_and_filter_by_type()
+    {
+        $old = Category::create(['name' => 'Mobile Old', 'slug' => 'mobile-old']);
+        $acc = Category::create(['name' => 'Accessory', 'slug' => 'accessory']);
+        $used = Product::create(['name' => 'USED REDMI', 'sku' => 'UR1', 'imei' => '555555555555555', 'selling_price' => 5000, 'purchase_price' => 1, 'category_id' => $old->id, 'condition' => 'used']);
+        $usedSold = Product::create(['name' => 'USED VIVO', 'sku' => 'UV1', 'imei' => '666666666666666', 'selling_price' => 4000, 'purchase_price' => 1, 'category_id' => $old->id, 'condition' => 'used']);
+        $cover = Product::create(['name' => 'BACK COVER', 'sku' => 'BC1', 'selling_price' => 199, 'purchase_price' => 1, 'category_id' => $acc->id, 'condition' => 'new']);
+        $cable = Product::create(['name' => 'USB CABLE', 'sku' => 'UC1', 'selling_price' => 149, 'purchase_price' => 1, 'category_id' => $acc->id, 'condition' => 'new']);
+        \App\Models\Inventory::create(['shop_id' => $this->shop->id, 'product_id' => $used->id, 'stock' => 1]);
+        \App\Models\Inventory::create(['shop_id' => $this->shop->id, 'product_id' => $usedSold->id, 'stock' => 0]);
+        \App\Models\Inventory::create(['shop_id' => $this->shop->id, 'product_id' => $cover->id, 'stock' => 3]);
+        $this->buy('111111111111111', 80000);
+
+        $rows = collect($this->list());
+        $phone = $rows->firstWhere('imei', '111111111111111');
+        $this->assertSame(['new_mobile', 'in_stock'], [$phone['type'], $phone['status']]);
+        $this->assertSame('sold', $rows->firstWhere('name', 'CHARGER 20W')['status']); // new-mobile model, no phone left
+        $this->assertSame(['second_hand', 'in_stock'], [$rows->firstWhere('name', 'USED REDMI')['type'], $rows->firstWhere('name', 'USED REDMI')['status']]);
+        $this->assertSame('sold', $rows->firstWhere('name', 'USED VIVO')['status']);
+        $c = $rows->firstWhere('name', 'BACK COVER');
+        $this->assertSame(['other', 'in_stock', 3], [$c['type'], $c['status'], $c['stock']]);
+        $this->assertSame('out_of_stock', $rows->firstWhere('name', 'USB CABLE')['status']);
+
+        $this->assertSame(['USED REDMI', 'USED VIVO'], collect($this->list(['type' => 'second_hand']))->pluck('name')->sort()->values()->all());
+        $this->assertSame(['BACK COVER', 'USB CABLE'], collect($this->list(['type' => 'other', 'group_by_config' => 1]))->pluck('name')->sort()->values()->all());
+    }
 }

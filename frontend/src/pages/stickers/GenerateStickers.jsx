@@ -3,6 +3,17 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import api from '../../api/axios';
 
+const TYPES = {
+  new_mobile: { label: 'New Mobile', cls: 'bg-success-subtle text-success-emphasis border border-success-subtle' },
+  second_hand: { label: '2nd Hand', cls: 'bg-warning-subtle text-warning-emphasis border border-warning-subtle' },
+  other: { label: 'Other Product', cls: 'bg-info-subtle text-info-emphasis border border-info-subtle' },
+};
+const STATUSES = {
+  in_stock: { label: 'In Stock', cls: 'bg-success' },
+  sold: { label: 'Sold', cls: 'bg-secondary' },
+  out_of_stock: { label: 'Out of Stock', cls: 'bg-danger' },
+};
+
 export default function GenerateStickers() {
   const navigate = useNavigate();
   const [products, setProducts] = useState([]);
@@ -10,6 +21,8 @@ export default function GenerateStickers() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [type, setType] = useState('');
+  const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [lastPage, setLastPage] = useState(1);
   const [groupByConfig, setGroupByConfig] = useState(true);
@@ -25,13 +38,20 @@ export default function GenerateStickers() {
 
   useEffect(() => {
     setLoading(true);
-    api.get('/products/sticker-list', { params: { search, category_id: categoryId, page, group_by_config: groupByConfig } })
+    api.get('/products/sticker-list', { params: { search, category_id: categoryId, type: type || undefined, page, group_by_config: groupByConfig } })
       .then(r => {
         setProducts(r.data.data || []);
         setLastPage(r.data.last_page || 1);
       })
       .finally(() => setLoading(false));
-  }, [search, categoryId, page, groupByConfig]);
+  }, [search, categoryId, type, page, groupByConfig]);
+
+  // In Stock / Sold filter works on the rows already loaded
+  const rows = status === 'in_stock'
+    ? products.filter(p => p.status === 'in_stock')
+    : status === 'not_in_stock'
+      ? products.filter(p => p.status && p.status !== 'in_stock')
+      : products;
 
   const toggle = (p) => {
     setSelected(prev => {
@@ -109,6 +129,19 @@ export default function GenerateStickers() {
             <option value="">All Categories</option>
             {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
+          <select className="form-select form-select-sm" style={{ maxWidth: 180 }}
+            value={type} onChange={e => { setType(e.target.value); setPage(1); }}>
+            <option value="">All Types</option>
+            <option value="new_mobile">New Mobile</option>
+            <option value="second_hand">2nd Hand</option>
+            <option value="other">Other Product</option>
+          </select>
+          <select className="form-select form-select-sm" style={{ maxWidth: 180 }}
+            value={status} onChange={e => setStatus(e.target.value)}>
+            <option value="">All Status</option>
+            <option value="in_stock">In Stock</option>
+            <option value="not_in_stock">Sold / Out of Stock</option>
+          </select>
           <div className="form-check form-switch d-flex align-items-center gap-2">
             <input
               className="form-check-input" type="checkbox" role="switch" id="groupByConfig"
@@ -138,18 +171,20 @@ export default function GenerateStickers() {
               <tr>
                 <th style={{ width: 40 }}></th>
                 <th>Model</th>
+                <th>Type</th>
                 <th>SKU</th>
                 <th>IMEI</th>
                 <th>RAM / Storage / Color</th>
                 <th>Condition</th>
                 <th>Selling Price</th>
+                <th>Status</th>
                 <th style={{ width: 100 }}>Qty</th>
               </tr>
             </thead>
             <tbody>
-              {products.length === 0 ? (
-                <tr><td colSpan="8" className="text-center py-4 text-muted">No products found</td></tr>
-              ) : products.map(p => {
+              {rows.length === 0 ? (
+                <tr><td colSpan="10" className="text-center py-4 text-muted">No products found</td></tr>
+              ) : rows.map(p => {
                 const isSelected = selected[p.id] !== undefined;
                 return (
                   <tr key={p.id} className={isSelected ? 'table-primary' : ''}>
@@ -157,6 +192,9 @@ export default function GenerateStickers() {
                       <input type="checkbox" className="form-check-input" checked={isSelected} onChange={() => toggle(p)} />
                     </td>
                     <td className="fw-semibold">{p.brand ? `${p.brand.name.toUpperCase()} ` : ''}{p.name}</td>
+                    <td>
+                      {TYPES[p.type] && <span className={`badge ${TYPES[p.type].cls}`}>{TYPES[p.type].label}</span>}
+                    </td>
                     <td className="font-monospace" style={{ fontSize: '0.8rem' }}>{p.sku || '—'}</td>
                     <td className="font-monospace" style={{ fontSize: '0.8rem' }}>
                       {p.is_group ? <span className="badge bg-info text-dark">{p.count} PCS · own IMEI each</span> : (p.imei || '—')}
@@ -168,6 +206,13 @@ export default function GenerateStickers() {
                       </span>
                     </td>
                     <td>₹{parseFloat(p.selling_price || 0).toLocaleString('en-IN')}</td>
+                    <td className="text-nowrap">
+                      {STATUSES[p.status] && (
+                        <span className={`badge ${STATUSES[p.status].cls}`}>
+                          {STATUSES[p.status].label}{p.status === 'in_stock' && p.stock > 1 ? ` · ${p.stock}` : ''}
+                        </span>
+                      )}
+                    </td>
                     <td>
                       <input type="number" min="1" max={p.is_group ? p.count : p.is_unit ? 1 : undefined} className="form-control form-control-sm"
                         disabled={!isSelected || p.is_unit} value={selected[p.id] ?? (p.is_group ? p.count : 1)}
