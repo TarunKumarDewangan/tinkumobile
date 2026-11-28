@@ -7,6 +7,7 @@ import { formatDate } from '../../utils/formatters';
 import _ from 'lodash'; // Using lodash for debounce
 import { isAssetEntityType } from '../../utils/assetEntityTypes';
 import SettlementModal from '../../components/SettlementModal';
+import LedgerPdfModal from '../../components/LedgerPdfModal';
 import NarrationBreakdown from '../../components/NarrationBreakdown';
 import { voucherTypeLabel } from '../../utils/voucherTypeLabels';
 
@@ -45,6 +46,7 @@ export default function EntityLedger() {
   const [ledgerLoading, setLedgerLoading] = useState(false);
   const [targetEntity, setTargetEntity] = useState(null);
   const [showSettleModal, setShowSettleModal] = useState(false);
+  const [showPdfModal, setShowPdfModal] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState('ALL'); 
   const [summary, setSummary] = useState({ overallTotal: 0, receivable: 0, payable: 0 });
@@ -488,6 +490,13 @@ export default function EntityLedger() {
                       🔄 Reconcile Invoices
                     </button>
                     <button
+                      className="btn btn-outline-dark btn-sm rounded-pill px-3 fw-bold"
+                      title="Download or print this ledger as a Tally-style PDF"
+                      onClick={() => setShowPdfModal(true)}
+                    >
+                      🧾 Ledger PDF
+                    </button>
+                    <button
                       className="btn btn-primary btn-sm rounded-pill px-3 fw-bold shadow-sm"
                       onClick={() => {
                         const isRecv = parseFloat(targetEntity?.net_balance || 0) >= 0;
@@ -681,6 +690,15 @@ export default function EntityLedger() {
           )}
         </div>
       </div>
+
+      <LedgerPdfModal
+        show={showPdfModal}
+        entityId={selectedEntityId}
+        entityName={selectedEntityName}
+        defaultFrom={dateFilter.start}
+        defaultTo={dateFilter.end}
+        onClose={() => setShowPdfModal(false)}
+      />
 
       {/* SETTLEMENT MODAL */}
       <SettlementModal
