@@ -166,4 +166,32 @@ class StickerStockUnitsTest extends TestCase
         $this->assertSame(['USED REDMI', 'USED VIVO'], collect($this->list(['type' => 'second_hand']))->pluck('name')->sort()->values()->all());
         $this->assertSame(['BACK COVER', 'USB CABLE'], collect($this->list(['type' => 'other', 'group_by_config' => 1]))->pluck('name')->sort()->values()->all());
     }
+
+    public function test_purchase_price_includes_the_bills_gst()
+    {
+        // one bill: a phone (2 pcs) and 3 chargers, 18% GST on everything taxable
+        $inv = PurchaseInvoice::create([
+            'invoice_no' => 'PUR-GST-1', 'shop_id' => $this->shop->id,
+            'supplier_id' => $this->supplier->id, 'user_id' => $this->owner->id,
+            'purchase_date' => now()->toDateString(), 'status' => 'received',
+            'calculate_gst' => true, 'total_amount' => 22700, 'cgst_amount' => 2043, 'sgst_amount' => 2043, 'grand_total' => 26786,
+        ]);
+        PurchaseItem::create([
+            'purchase_invoice_id' => $inv->id, 'product_id' => $this->phone->id, 'imei' => '777777777777777,888888888888888',
+            'quantity' => 2, 'received_quantity' => 2, 'unit_price' => 10000, 'selling_price' => 14999, 'total' => 20000,
+        ]);
+        PurchaseItem::create([
+            'purchase_invoice_id' => $inv->id, 'product_id' => $this->charger->id,
+            'quantity' => 3, 'received_quantity' => 3, 'unit_price' => 900, 'total' => 2700,
+        ]);
+
+        $rows = collect($this->list());
+        $phone = $rows->firstWhere('imei', '777777777777777');
+        $this->assertEquals(11800.0, (float) $phone['purchase_price']);           // 10000 + 18%
+        $this->assertEquals(1062.0, (float) $rows->firstWhere('name', 'CHARGER 20W')['purchase_price']); // 900 + 18%
+
+        // a bill without GST keeps the plain rate
+        $this->buy('999999999999999', 80000);
+        $this->assertEquals(80000.0, (float) collect($this->list())->firstWhere('imei', '999999999999999')['purchase_price']);
+    }
 }

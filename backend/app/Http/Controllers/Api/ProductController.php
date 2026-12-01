@@ -153,8 +153,9 @@ class ProductController extends Controller
             ->pluck('qty', 'product_id');
 
         $typeOf = fn($catId) => $catId == $newId && $newId ? 'new_mobile' : ($catId == $oldId && $oldId ? 'second_hand' : 'other');
+        $costs = $this->latestPurchaseCosts($ids, $shopId);
 
-        return array_map(function ($row) use ($stock, $typeOf) {
+        return array_map(function ($row) use ($stock, $typeOf, $costs) {
             $isModel = $row instanceof \Illuminate\Database\Eloquent\Model;
             $get = fn($k) => $isModel ? $row->getAttribute($k) : ($row[$k] ?? null);
             $type = $typeOf($get('category_id'));
@@ -171,6 +172,20 @@ class ProductController extends Controller
                 $qty = max(0, (int) ($stock[$get('id')] ?? 0));
             }
             $status = $qty > 0 ? 'in_stock' : ($type === 'other' ? 'out_of_stock' : 'sold');
+
+            // purchase price incl. GST for rows that aren't single phones:
+            // a product → its latest purchase; a group of products → each one's own
+            if (!$get('is_unit') && !$get('units')) {
+                if ($get('is_group')) {
+                    $map = [];
+                    foreach ((array) $get('product_ids') as $pid) {
+                        if (isset($costs[$pid])) $map[$pid] = $costs[$pid];
+                    }
+                    if ($map) $row['purchase_costs'] = $map;
+                } elseif (isset($costs[$get('id')])) {
+                    $isModel ? $row->setAttribute('purchase_price', $costs[$get('id')]) : $row['purchase_price'] = $costs[$get('id')];
+                }
+            }
 
             if ($isModel) {
                 $row->setAttribute('type', $type);
@@ -189,6 +204,45 @@ class ProductController extends Controller
      * A sale uses up one purchase of its IMEI, so a sold-then-bought-back phone counts as in stock.
      * When the search text matches some of a product's IMEIs, only those phones are returned.
      */
+    /** Invoice fields needed to work out a purchase line's GST share. */
+    private const GST_INVOICE_WITH = ['invoice:id,calculate_gst,cgst_amount,sgst_amount', 'invoice.items:id,purchase_invoice_id,quantity,unit_price,apply_gst'];
+
+    /**
+     * What one piece on a purchase line really cost: its rate (after trade/cash
+     * discount, ex-GST) plus its share of the bill's GST. The GST share is the
+     * bill's actual CGST+SGST over its GST-taxable lines, so a bill with a
+     * manually typed GST amount — or no GST at all — comes out right too.
+     */
+    private function costInclGst(\App\Models\PurchaseItem $item): float
+    {
+        $rate = (float) $item->unit_price;
+        $inv = $item->invoice;
+        $taxed = fn($i) => $i->apply_gst === null || (bool) $i->apply_gst; // not set = taxed (same as InvoiceService)
+        if (!$inv || !$inv->calculate_gst || !$taxed($item)) return round($rate, 2);
+
+        $gst = (float) $inv->cgst_amount + (float) $inv->sgst_amount;
+        $base = $inv->items->filter($taxed)->sum(fn($i) => (float) $i->quantity * (float) $i->unit_price);
+        if ($gst <= 0 || $base <= 0) return round($rate, 2);
+        return round($rate * (1 + $gst / $base), 2);
+    }
+
+    /**
+     * Latest received purchase cost (incl. GST) per product, for rows that
+     * aren't individual phones (accessories, 2nd hand, product groups).
+     */
+    private function latestPurchaseCosts($productIds, $shopId): array
+    {
+        $ids = collect($productIds)->filter()->unique()->values();
+        if ($ids->isEmpty()) return [];
+        $latestIds = \App\Models\PurchaseItem::whereIn('product_id', $ids)
+            ->whereNotNull('unit_price')
+            ->whereHas('invoice', fn($q) => $q->where('status', 'received'))
+            ->when($shopId, fn($q) => $q->where('current_shop_id', $shopId))
+            ->selectRaw('MAX(id) as id')->groupBy('product_id')->pluck('id');
+        return \App\Models\PurchaseItem::whereIn('id', $latestIds)->with(self::GST_INVOICE_WITH)->get()
+            ->mapWithKeys(fn($i) => [$i->product_id => $this->costInclGst($i)])->all();
+    }
+
     private function stickerStockUnits($products, $shopId, ?string $search): array
     {
         $byId = collect($products)->keyBy('id');
@@ -198,6 +252,7 @@ class ProductController extends Controller
             ->whereNotNull('imei')->where('imei', '!=', '')
             ->whereHas('invoice', fn($q) => $q->where('status', 'received'))
             ->when($shopId, fn($q) => $q->where('current_shop_id', $shopId))
+            ->with(self::GST_INVOICE_WITH)
             ->orderBy('id')
             ->get();
         if ($items->isEmpty()) return [];
@@ -232,7 +287,7 @@ class ProductController extends Controller
                     'sku' => $p->sku,
                     'imei' => $imei,
                     'condition' => $p->condition,
-                    'purchase_price' => $item->unit_price ?? $p->purchase_price,
+                    'purchase_price' => $item->unit_price !== null ? $this->costInclGst($item) : $p->purchase_price,
                     'selling_price' => $item->selling_price ?? $p->selling_price,
                     'max_selling_price' => $item->max_selling_price ?? $p->max_selling_price,
                     'attributes' => [

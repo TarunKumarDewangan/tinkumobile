@@ -102,11 +102,12 @@ export default function GenerateStickers() {
       if (p.is_group && p.units) {
         p.units.slice(0, qty).forEach(u => items.push(unitItem(u)));
       } else if (p.is_group) {
-        p.product_ids.slice(0, qty).forEach(pid => items.push({ product_id: pid, qty: 1 }));
+        p.product_ids.slice(0, qty).forEach(pid => items.push({ product_id: pid, qty: 1, purchase_price: p.purchase_costs?.[pid] }));
       } else if (p.is_unit) {
         items.push(unitItem(p));
       } else {
-        items.push({ product_id: p.id, qty });
+        // purchase_price here is the latest purchase cost incl. GST
+        items.push({ product_id: p.id, qty, purchase_price: p.purchase_price });
       }
     });
     sessionStorage.setItem('stickerBatch', JSON.stringify(items));

@@ -26,7 +26,8 @@ export default function StickerPrices() {
         // A picked in-stock phone ("unit") brings its own IMEI, config and prices from its purchase line.
         const products = items.map(it => {
           const base = byId[it.product_id];
-          if (!it.unit) return { ...base, qty: it.qty };
+          // purchase price incl. GST from Generate Stickers (latest purchase), else the product's own
+          if (!it.unit) return { ...base, qty: it.qty, purchase_price: it.purchase_price ?? base.purchase_price };
           const u = it.unit;
           return {
             ...base,
