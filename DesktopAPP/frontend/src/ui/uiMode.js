@@ -3,11 +3,13 @@
 const KEY = 'tinku_ui';
 const EVENT = 'ui-mode-change';
 
+// New design is the default; the old one shows only when it was chosen
+// (on this device, or saved to the account — see applyAccountUiMode).
 export function getUiMode() {
   try {
-    return localStorage.getItem(KEY) === 'new' ? 'new' : 'old';
+    return localStorage.getItem(KEY) === 'old' ? 'old' : 'new';
   } catch {
-    return 'old';
+    return 'new';
   }
 }
 

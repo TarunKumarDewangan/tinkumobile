@@ -4,7 +4,7 @@ import { getUiMode, setUiMode, subscribeUiMode, saveUiModeToAccount } from '../u
 
 /** Topbar switch between the old and the new look (saved on the account). Look only — no behaviour changes. */
 export default function UiModeToggle() {
-  const mode = useSyncExternalStore(subscribeUiMode, getUiMode, () => 'old');
+  const mode = useSyncExternalStore(subscribeUiMode, getUiMode, () => 'new');
   const isNew = mode === 'new';
 
   return (
