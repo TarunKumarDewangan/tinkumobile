@@ -199,7 +199,7 @@ export default function GroupSummary() {
             const salesBal = parseFloat(e.sales_balance || 0);
             const purchaseBal = parseFloat(e.purchase_balance || 0);
             const netBal = parseFloat(e.net_balance || 0);
-            const isSupplier = e.type === 'SUPPLIER' || e.type === 'DISTRIBUTOR';
+            const isSupplier = e.type === 'SUPPLIER' || e.type === 'DISTRIBUTOR' || e.type === 'RECHARGE_DISTRIBUTOR';
 
             if (salesBal !== 0) {
                 badges.push({ label: 'SALES', bg: 'success' });

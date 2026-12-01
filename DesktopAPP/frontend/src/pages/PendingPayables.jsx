@@ -13,6 +13,7 @@ import { voucherTypeLabel } from '../utils/voucherTypeLabels';
 const TYPE_LABELS = {
   SUPPLIER: 'Supplier',
   DISTRIBUTOR: 'Distributor',
+  RECHARGE_DISTRIBUTOR: 'Recharge Distributor',
   SHOP: 'Shop',
   SHOP_CUSTOMER: 'Shop Customer',
   CUSTOMER: 'Customer',

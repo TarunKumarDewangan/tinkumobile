@@ -173,7 +173,7 @@ export default function MasterSaleForm() {
       setBankEntities((entRes.data || []).filter(e => isAssetEntityType(e.type)));
       const types = (entRes.data || []).map(e => e.type).filter(Boolean);
       const uniqueCustomTypes = Array.from(new Set(types)).filter(
-        t => !['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'BANK', 'CARD', 'UPI', 'OTHER'].includes(t)
+        t => !['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'RECHARGE_DISTRIBUTOR', 'BANK', 'CARD', 'UPI', 'OTHER'].includes(t)
       );
       setCustomTypes(uniqueCustomTypes);
       
@@ -875,7 +875,7 @@ export default function MasterSaleForm() {
     }
     return item.selection_id || '';
   };
-  const isDefaultType = ['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'BANK', 'CARD', 'UPI'].includes(newEntity.type);
+  const isDefaultType = ['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'RECHARGE_DISTRIBUTOR', 'BANK', 'CARD', 'UPI'].includes(newEntity.type);
   const isCustomType = customTypes.includes(newEntity.type);
   const showCustomInput = newEntity.type === 'OTHER' || (!isDefaultType && !isCustomType && newEntity.type !== '');
 
@@ -1696,6 +1696,7 @@ export default function MasterSaleForm() {
                   <option value="SHOP">SHOP</option>
                   <option value="SUPPLIER">SUPPLIER</option>
                   <option value="DISTRIBUTOR">DISTRIBUTOR</option>
+                  <option value="RECHARGE_DISTRIBUTOR">RECHARGE DISTRIBUTOR</option>
                   <option value="BANK">BANK</option>
                   <option value="CARD">CARD</option>
                   <option value="UPI">UPI</option>

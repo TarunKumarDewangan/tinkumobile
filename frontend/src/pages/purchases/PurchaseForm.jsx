@@ -239,7 +239,7 @@ export default function PurchaseForm() {
     // Extract custom types from loaded entities
     const types = (entRes.data || []).map(e => e.type).filter(Boolean);
     const uniqueCustomTypes = Array.from(new Set(types)).filter(
-      t => !['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'BANK', 'CARD', 'UPI', 'OTHER'].includes(t)
+      t => !['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'RECHARGE_DISTRIBUTOR', 'BANK', 'CARD', 'UPI', 'OTHER'].includes(t)
     );
     setCustomTypes(uniqueCustomTypes);
   };
@@ -756,7 +756,7 @@ export default function PurchaseForm() {
   `;
 
 
-  const isDefaultType = ['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'BANK', 'CARD', 'UPI'].includes(newSupplier.type);
+  const isDefaultType = ['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'RECHARGE_DISTRIBUTOR', 'BANK', 'CARD', 'UPI'].includes(newSupplier.type);
   const isCustomType = customTypes.includes(newSupplier.type);
   const showCustomInput = newSupplier.type === 'OTHER' || (!isDefaultType && !isCustomType && newSupplier.type !== '');
 
@@ -1365,6 +1365,7 @@ export default function PurchaseForm() {
                   <option value="SHOP">SHOP</option>
                   <option value="SUPPLIER">SUPPLIER</option>
                   <option value="DISTRIBUTOR">DISTRIBUTOR</option>
+                  <option value="RECHARGE_DISTRIBUTOR">RECHARGE DISTRIBUTOR</option>
                   <option value="BANK">BANK</option>
                   <option value="CARD">CARD</option>
                   <option value="UPI">UPI</option>

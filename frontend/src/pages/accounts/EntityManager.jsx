@@ -29,7 +29,7 @@ export default function EntityManager() {
     events: []
   });
 
-  const entityTypes = ['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'FINANCER', 'OTHER'];
+  const entityTypes = ['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'RECHARGE_DISTRIBUTOR', 'FINANCER', 'OTHER'];
 
   useEffect(() => {
     fetchEntities('');
@@ -46,7 +46,7 @@ export default function EntityManager() {
       // Extract custom types from loaded entities
       const types = data.map(e => e.type).filter(Boolean);
       const uniqueCustomTypes = Array.from(new Set(types)).filter(
-        t => !['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'BANK', 'CARD', 'UPI', 'OTHER'].includes(t)
+        t => !['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'RECHARGE_DISTRIBUTOR', 'BANK', 'CARD', 'UPI', 'OTHER'].includes(t)
       );
       setCustomTypes(uniqueCustomTypes);
     } catch (error) {
@@ -161,7 +161,7 @@ export default function EntityManager() {
     return sortDir === 'asc' ? <i className="bi bi-sort-alpha-down ms-1" /> : <i className="bi bi-sort-alpha-up ms-1" />;
   };
 
-  const isDefaultType = ['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'BANK', 'CARD', 'UPI'].includes(formData.type);
+  const isDefaultType = ['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'RECHARGE_DISTRIBUTOR', 'BANK', 'CARD', 'UPI'].includes(formData.type);
   const isCustomType = customTypes.includes(formData.type);
   const showCustomInput = formData.type === 'OTHER' || (!isDefaultType && !isCustomType && formData.type !== '');
 
@@ -299,6 +299,7 @@ export default function EntityManager() {
                         <option value="SHOP">SHOP</option>
                         <option value="SUPPLIER">SUPPLIER</option>
                         <option value="DISTRIBUTOR">DISTRIBUTOR</option>
+                        <option value="RECHARGE_DISTRIBUTOR">RECHARGE DISTRIBUTOR</option>
                         <option value="BANK">BANK</option>
                         <option value="CARD">CARD</option>
                         <option value="UPI">UPI</option>

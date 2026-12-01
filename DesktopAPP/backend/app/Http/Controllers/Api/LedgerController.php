@@ -606,6 +606,9 @@ class LedgerController extends Controller
                 if ($entity->opening_balance > 0) {
                     $hasMobile = true;
                 }
+            } elseif ($entity->type === 'RECHARGE_DISTRIBUTOR') {
+                $purchaseBalance += $opBal;
+                $subBalances['RECHARGE_PURCHASE'] += $opBal;
             } elseif ($entity->type === 'SUPPLIER' || $entity->type === 'DISTRIBUTOR') {
                 $purchaseBalance += $opBal;
                 $subBalances['NEW_MOBILE_PURCHASE'] += $opBal;

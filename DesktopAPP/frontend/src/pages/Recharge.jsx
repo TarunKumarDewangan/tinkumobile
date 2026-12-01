@@ -66,7 +66,7 @@ export default function Recharge() {
 
   const [newEntity, setNewEntity] = useState({
     name: '',
-    type: 'DISTRIBUTOR',
+    type: 'RECHARGE_DISTRIBUTOR',
     phone: '',
     address: '',
     email: '',
@@ -99,7 +99,7 @@ export default function Recharge() {
       const [resPurchases, resSales, resDistributors, resCustomers, resEntities] = await Promise.all([
         api.get('/recharge-purchases'),
         api.get('/recharge-sales'),
-        api.get('/entities', { params: { type: 'DISTRIBUTOR' } }),
+        api.get('/entities', { params: { type: 'RECHARGE_DISTRIBUTOR' } }), // only recharge distributors
         api.get('/customers'),
         api.get('/entities')
       ]);
@@ -212,7 +212,7 @@ export default function Recharge() {
       api.get('/entities').then(res => {
         const types = (res.data || []).map(e => e.type).filter(Boolean);
         const uniqueCustomTypes = Array.from(new Set(types)).filter(
-          t => !['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'BANK', 'CARD', 'UPI', 'OTHER'].includes(t)
+          t => !['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'RECHARGE_DISTRIBUTOR', 'BANK', 'CARD', 'UPI', 'OTHER'].includes(t)
         );
         setCustomTypes(uniqueCustomTypes);
       }).catch(() => {});
@@ -231,7 +231,7 @@ export default function Recharge() {
       setShowEntityModal(false);
       setNewEntity({
         name: '',
-        type: 'DISTRIBUTOR',
+        type: 'RECHARGE_DISTRIBUTOR',
         phone: '',
         address: '',
         email: '',
@@ -382,7 +382,7 @@ export default function Recharge() {
     : saleForm.operator;
   const currentSaleOpBalance = operatorMap[selectedSaleOperator]?.balance || 0;
 
-  const isDefaultType = ['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'BANK', 'CARD', 'UPI'].includes(newEntity.type);
+  const isDefaultType = ['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'SUPPLIER', 'DISTRIBUTOR', 'RECHARGE_DISTRIBUTOR', 'BANK', 'CARD', 'UPI'].includes(newEntity.type);
   const isCustomType = customTypes.includes(newEntity.type);
   const showCustomInput = newEntity.type === 'OTHER' || (!isDefaultType && !isCustomType && newEntity.type !== '');
 
@@ -1052,6 +1052,7 @@ export default function Recharge() {
                   <option value="SHOP">SHOP</option>
                   <option value="SUPPLIER">SUPPLIER</option>
                   <option value="DISTRIBUTOR">DISTRIBUTOR</option>
+                  <option value="RECHARGE_DISTRIBUTOR">RECHARGE DISTRIBUTOR</option>
                   <option value="BANK">BANK</option>
                   <option value="CARD">CARD</option>
                   <option value="UPI">UPI</option>
