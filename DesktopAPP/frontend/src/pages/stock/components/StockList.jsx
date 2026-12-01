@@ -5,6 +5,7 @@ import { toast } from 'react-toastify';
 import api from '../../../api/axios';
 import Modal from '../../../components/Modal';
 import { useAuth } from '../../../contexts/AuthContext';
+import { unitItem, startStickerBatch } from '../../../utils/stickerBatch';
 
 const inr = (n) => `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
@@ -24,6 +25,33 @@ export default function StockList({ products, loading, filters, handleFilterChan
   const [editForm, setEditForm] = useState({});
   const [saving, setSaving] = useState(false);
   const navigate = useNavigate();
+
+  const [stickerBusy, setStickerBusy] = useState(null);
+
+  // Print one sticker for this stock row: look the piece up in the sticker
+  // list (it knows each phone's own IMEI/config and the purchase cost incl.
+  // GST), then go straight to Set Prices with just this item.
+  const printSticker = async (p) => {
+    const productId = p.product_id || p.id;
+    const imei = p.attributes?.imei || '';
+    setStickerBusy(p.id);
+    let item = { product_id: productId, qty: 1 };
+    try {
+      const { data } = await api.get('/products/sticker-list', {
+        params: { search: imei || p.sku || p.name, per_page: 100 },
+      });
+      const rows = data.data || [];
+      const unit = imei && rows.find(r => r.is_unit && r.imei === imei);
+      const prod = rows.find(r => !r.is_unit && String(r.id) === String(productId));
+      if (unit) item = unitItem(unit);
+      else if (prod) item = { product_id: productId, qty: 1, purchase_price: prod.purchase_price };
+    } catch {
+      // no access to the sticker list — print with the product's own details
+    } finally {
+      setStickerBusy(null);
+    }
+    startStickerBatch(navigate, [item]);
+  };
 
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 20;
@@ -214,6 +242,14 @@ export default function StockList({ products, loading, filters, handleFilterChan
                             SELL
                           </button>
                         )}
+                        <button
+                          className="btn btn-outline-primary btn-xs rounded-pill px-3 fw-bold"
+                          title="Print a sticker for this item"
+                          disabled={stickerBusy === p.id}
+                          onClick={() => printSticker(p)}
+                        >
+                          {stickerBusy === p.id ? '…' : 'STICKER'}
+                        </button>
                         <button 
                           className="btn btn-outline-secondary btn-xs rounded-pill px-3 fw-bold"
                           onClick={() => openEdit(p)}

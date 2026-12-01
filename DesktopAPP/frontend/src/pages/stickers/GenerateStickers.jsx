@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import api from '../../api/axios';
+import { unitItem, startStickerBatch } from '../../utils/stickerBatch';
 
 const TYPES = {
   new_mobile: { label: 'New Mobile', cls: 'bg-success-subtle text-success-emphasis border border-success-subtle' },
@@ -81,19 +82,6 @@ export default function GenerateStickers() {
     // reusing a single product_id with qty > 1, which would print the same
     // IMEI on every copy. New mobiles come as in-stock phones ("units") whose
     // IMEI / config / prices live on their purchase line, so those travel along.
-    const unitItem = u => ({
-      product_id: u.product_id,
-      qty: 1,
-      unit: {
-        imei: u.imei,
-        ram: u.attributes?.ram || '',
-        storage: u.attributes?.storage || '',
-        color: u.attributes?.color || '',
-        purchase_price: u.purchase_price,
-        selling_price: u.selling_price,
-        max_selling_price: u.max_selling_price,
-      },
-    });
     const items = [];
     selectedIds.forEach(id => {
       const p = products.find(pr => String(pr.id) === String(id));
@@ -110,8 +98,7 @@ export default function GenerateStickers() {
         items.push({ product_id: p.id, qty, purchase_price: p.purchase_price });
       }
     });
-    sessionStorage.setItem('stickerBatch', JSON.stringify(items));
-    navigate('/stickers/prices');
+    startStickerBatch(navigate, items);
   };
 
   return (
