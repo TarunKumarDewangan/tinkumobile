@@ -9,12 +9,12 @@ class PruneActivityLogsCommand extends Command
 {
     protected $signature = 'activitylogs:prune';
 
-    protected $description = 'Delete activity log entries older than 7 days';
+    protected $description = 'Delete activity log entries older than 6 months';
 
     public function handle()
     {
-        $deleted = ActivityLog::where('created_at', '<', now()->subDays(7))->delete();
+        $deleted = ActivityLog::where('created_at', '<', now()->subMonths(6))->delete();
 
-        $this->info("Pruned {$deleted} activity log entries older than 7 days.");
+        $this->info("Pruned {$deleted} activity log entries older than 6 months.");
     }
 }

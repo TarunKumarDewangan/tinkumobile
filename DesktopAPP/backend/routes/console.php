@@ -27,5 +27,5 @@ Schedule::command('report:pending-balance-group-summary')->dailyAt('09:00')->tim
 // Full restorable database backup to the Telegram channel, every night.
 Schedule::command('backup:database')->dailyAt('23:00')->timezone('Asia/Kolkata');
 
-// Activity logs are only kept for a rolling 7-day window.
+// Activity logs are kept for a rolling 6-month window.
 Schedule::command('activitylogs:prune')->dailyAt('03:00')->timezone('Asia/Kolkata');
