@@ -50,6 +50,7 @@ class LedgerController extends Controller
 
         foreach ($ledgers as $ledger) {
             $this->labelExchangeRow($ledger, $dayTransactions[$ledger->voucher_id] ?? null);
+            $this->labelPaymentMode($ledger, $dayTransactions[$ledger->voucher_id] ?? null);
             $paymentReceived = null;
             $balance = null;
 
@@ -86,6 +87,34 @@ class LedgerController extends Controller
 
         $ledger->display_type = 'EXCHANGE';
         $ledger->particulars = preg_replace('/^(Cash Paid|Cash Received)(?= - |$)/', 'Exchange Credit', (string) $ledger->particulars);
+    }
+
+    /**
+     * Money rows (RECEIPT/PAYMENT) say how the money moved: `payment_mode` is
+     * exposed for the Mode column, and the narration names it — "Received via
+     * UPI - …" / "Paid via SBI BANK - …" instead of always "Cash Received/Paid".
+     * Cash rows keep their "Cash Received/Paid" wording. Exchange credit and
+     * pay-later (PAYABLE) entries aren't a money movement, so they're left as is.
+     */
+    private function labelPaymentMode($ledger, $tx): void
+    {
+        if (!$tx || !in_array($ledger->voucher_type, ['RECEIPT', 'PAYMENT'], true)) return;
+        $mode = strtoupper(trim((string) $tx->payment_mode));
+        if ($mode === '') return;
+        if ($mode === 'PAYABLE') {
+            // pay-later entry: no money moved (older rows still say "Cash Received/Paid")
+            $ledger->particulars = preg_replace('/^Cash (Received|Paid)(?= - |$)/', 'Purchase Recorded (Payable)', (string) $ledger->particulars);
+            return;
+        }
+        if (\App\Models\Transaction::isExchangeEntry($tx->payment_mode, $tx->category)) return;
+
+        $ledger->payment_mode = $mode;
+        if ($mode === 'CASH') return;
+        $ledger->particulars = preg_replace_callback(
+            '/^Cash (Received|Paid)(?= - |$)/',
+            fn ($m) => "{$m[1]} via {$mode}",
+            (string) $ledger->particulars
+        );
     }
 
     /**
@@ -341,6 +370,7 @@ class LedgerController extends Controller
             $ledger->product_names = $productNames ?: null;
             $ledger->breakdown = $breakdown;
             $this->labelExchangeRow($ledger, $transactions[$vId] ?? null);
+            $this->labelPaymentMode($ledger, $transactions[$vId] ?? null);
             $statement[] = $ledger;
         }
 

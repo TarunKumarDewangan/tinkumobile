@@ -102,7 +102,6 @@ export function buildLedgerPdf({ entity, openingBalance, entries, shop, from, to
     totalDr += dr;
     totalCr += cr;
     const lines = [`${dr > 0 ? 'To' : 'By'} ${e.particulars || voucherTypeLabel(e.display_type || e.voucher_type)}`];
-    if (e.payment_mode) lines.push(`Mode: ${String(e.payment_mode).toUpperCase()}`);
     if (e.product_names) lines.push(e.product_names);
     body.push([
       tallyDate(e.date),
