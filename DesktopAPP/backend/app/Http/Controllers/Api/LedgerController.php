@@ -206,6 +206,10 @@ class LedgerController extends Controller
                     return [\App\Models\PurchaseInvoice::class, $ledger->voucher_id];
                 case 'REPAIR':
                     return [\App\Models\RepairRequest::class, $ledger->voucher_id];
+                case 'RECHARGE_SALE':
+                    return [\App\Models\RechargeSale::class, $ledger->voucher_id];
+                case 'RECHARGE_PURCHASE':
+                    return [\App\Models\RechargePurchase::class, $ledger->voucher_id];
                 case 'RECEIPT':
                 case 'PAYMENT':
                     $tx = $transactions[$ledger->voucher_id] ?? null;
@@ -239,7 +243,7 @@ class LedgerController extends Controller
                 ? ($transactions[$ledger->voucher_id]->category ?? null)
                 : null;
             $rank = match (true) {
-                in_array($ledger->voucher_type, ['SALE', 'PURCHASE', 'REPAIR', 'FINANCE_PENDING']),
+                in_array($ledger->voucher_type, ['SALE', 'PURCHASE', 'REPAIR', 'FINANCE_PENDING', 'RECHARGE_SALE', 'RECHARGE_PURCHASE']),
                 $category === 'OLD_MOBILE_PURCHASE'          => 0,
                 $category === 'OLD_MOBILE_PURCHASE_PAYMENT'  => 1,
                 $category === 'OLD_MOBILE_EXCHANGE'          => 2,
@@ -315,7 +319,7 @@ class LedgerController extends Controller
                         ->map(fn($it) => ($it->product->name ?? 'Unknown') . ($it->quantity > 1 ? " (x{$it->quantity})" : ''))
                         ->implode(', ');
                 }
-            } elseif ($vType === 'REPAIR') {
+            } elseif ($vType === 'REPAIR' || $vType === 'RECHARGE_SALE' || $vType === 'RECHARGE_PURCHASE') {
                 $isNonMobile = true;
             } elseif ($vType === 'RECEIPT' || $vType === 'PAYMENT') {
                 $tx = $transactions[$vId] ?? null;
@@ -692,6 +696,12 @@ class LedgerController extends Controller
                         $subBalances['NEW_MOBILE_PURCHASE'] += $movement;
                         $hasMobile = true;
                     }
+                } elseif ($vType === 'RECHARGE_SALE') {
+                    $salesBalance += $movement;
+                    $subBalances['RECHARGE_SALE'] += $movement;
+                } elseif ($vType === 'RECHARGE_PURCHASE') {
+                    $purchaseBalance += $movement;
+                    $subBalances['RECHARGE_PURCHASE'] += $movement;
                 } elseif ($vType === 'REPAIR') {
                     $repairsBalance += $movement;
                     $subBalances['REPAIR'] += $movement;

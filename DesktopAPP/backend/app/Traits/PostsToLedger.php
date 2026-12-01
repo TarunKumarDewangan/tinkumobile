@@ -105,9 +105,9 @@ trait PostsToLedger
             case \App\Models\AirtelRecovery::class:
                 return ['AIRTEL_RECOVERY'];
             case \App\Models\RechargeSale::class:
-                return ['SALE'];
+                return ['RECHARGE_SALE'];
             case \App\Models\RechargePurchase::class:
-                return ['PURCHASE'];
+                return ['RECHARGE_PURCHASE'];
             default:
                 $data = $this->getLedgerData();
                 if ($data) {

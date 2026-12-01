@@ -151,6 +151,60 @@ class RechargeController extends Controller
         return response()->json($recharge, 201);
     }
 
+    // ── Delete ──────────────────────────────────────────────────────────────
+
+    public function purchaseDestroy(Request $request, $id)
+    {
+        $purchase = RechargePurchase::findOrFail($id);
+        return $this->wipe($request, $purchase, ['RECHARGE_PURCHASE', 'PURCHASE'], 'Recharge stock purchased:');
+    }
+
+    public function saleDestroy(Request $request, $id)
+    {
+        $sale = RechargeSale::findOrFail($id);
+        return $this->wipe($request, $sale, ['RECHARGE_SALE', 'SALE'], 'Recharge sale:');
+    }
+
+    /**
+     * Remove a recharge purchase/sale completely: the record, its payment
+     * transaction(s) and their auto-posted bank copies, and every ledger row
+     * they made. The operator wallet is worked out from the remaining
+     * purchases/sales, so it goes back by itself.
+     *
+     * Done with plain queries, not $model->delete(), and matched by the
+     * "Recharge …" narration too: rows posted before recharges got their own
+     * voucher type still say PURCHASE/SALE, sharing ids with real bills.
+     */
+    private function wipe(Request $request, $model, array $voucherTypes, string $narrationPrefix)
+    {
+        $user = $request->user();
+        if (!$user->hasFullAccess() && !$user->isOwner()) {
+            return response()->json(['message' => 'Only the owner can delete recharge entries'], 403);
+        }
+
+        DB::transaction(function () use ($model, $voucherTypes, $narrationPrefix) {
+            $txIds = \App\Models\Transaction::withTrashed()
+                ->where('entity_type', get_class($model))->where('entity_id', $model->id)
+                ->pluck('id');
+            $mirrorIds = $txIds->isEmpty() ? collect()
+                : \App\Models\Transaction::withTrashed()->whereIn('mirror_of_transaction_id', $txIds)->pluck('id');
+            $allTx = $txIds->merge($mirrorIds);
+
+            \App\Models\Ledger::withTrashed()->where(function ($q) use ($allTx, $model, $voucherTypes, $narrationPrefix) {
+                $q->where(fn($w) => $w->whereIn('voucher_type', $voucherTypes)->where('voucher_id', $model->id)
+                    ->where('particulars', 'like', $narrationPrefix . '%'));
+                if ($allTx->isNotEmpty()) {
+                    $q->orWhere(fn($w) => $w->whereIn('voucher_type', ['RECEIPT', 'PAYMENT'])->whereIn('voucher_id', $allTx));
+                }
+            })->forceDelete();
+
+            \App\Models\Transaction::withTrashed()->whereIn('id', $allTx)->forceDelete();
+            $model->newQuery()->whereKey($model->id)->delete();
+        });
+
+        return response()->json(['message' => 'Recharge entry deleted']);
+    }
+
     protected function resolveSupplierId(Request $request)
     {
         $supplierId = $request->input('supplier_id');

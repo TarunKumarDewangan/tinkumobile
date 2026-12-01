@@ -186,6 +186,8 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ShopScope::class])->grou
     Route::post('/recharge-purchases', [RechargeController::class, 'purchaseStore']);
     Route::get('/recharge-sales', [RechargeController::class, 'saleIndex']);
     Route::post('/recharge-sales', [RechargeController::class, 'saleStore']);
+    Route::delete('/recharge-purchases/{id}', [RechargeController::class, 'purchaseDestroy'])->middleware('pin');
+    Route::delete('/recharge-sales/{id}', [RechargeController::class, 'saleDestroy'])->middleware('pin');
 
     // SIM Cards
     Route::get('/sim-cards', [SimCardController::class, 'index']);

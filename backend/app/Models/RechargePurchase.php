@@ -26,7 +26,9 @@ class RechargePurchase extends Model
         return [
             'entity_id' => $entity->id,
             'date' => $this->purchase_date,
-            'voucher_type' => 'PURCHASE',
+            // its own type: plain PURCHASE shares ids with Purchase Invoices and the
+            // ledger posting/cleanup (keyed by type + id) would hit that bill's row
+            'voucher_type' => 'RECHARGE_PURCHASE',
             'particulars' => "Recharge stock purchased: {$this->operator} (Amount: {$this->amount})",
             'debit' => 0,
             'credit' => $this->cost_price,

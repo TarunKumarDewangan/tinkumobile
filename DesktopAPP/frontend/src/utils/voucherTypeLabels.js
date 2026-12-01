@@ -3,6 +3,8 @@
 // rows up by it.
 const LABELS = {
   SHOP_FINANCE_INTEREST: 'Shop Processing Fee',
+  RECHARGE_PURCHASE: 'RECHARGE PURCHASE',
+  RECHARGE_SALE: 'RECHARGE SALE',
 };
 
 export const voucherTypeLabel = (type) => LABELS[type] ?? type;

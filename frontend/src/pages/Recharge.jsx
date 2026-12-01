@@ -115,6 +115,34 @@ export default function Recharge() {
     }
   };
 
+  // Remove a recharge purchase/sale completely (record, payment, ledger rows).
+  const [deletingKey, setDeletingKey] = useState(null);
+  const deleteEntry = async (kind, row) => {
+    // the PIN prompt is the confirmation (window.confirm isn't used in this app)
+    if (!await pinGate.confirm()) return;
+    setDeletingKey(`${kind}-${row.id}`);
+    try {
+      await api.delete(kind === 'sale' ? `/recharge-sales/${row.id}` : `/recharge-purchases/${row.id}`);
+      toast.success('Recharge entry deleted');
+      loadData();
+    } catch (e) {
+      toast.error(e.response?.data?.message || 'Could not delete');
+    } finally {
+      setDeletingKey(null);
+    }
+  };
+  const deleteBtn = (kind, row) => (
+    <button
+      type="button"
+      className="btn btn-outline-danger btn-sm py-0 px-2 fw-bold"
+      title="Delete completely"
+      disabled={deletingKey === `${kind}-${row.id}`}
+      onClick={() => deleteEntry(kind, row)}
+    >
+      {deletingKey === `${kind}-${row.id}` ? '…' : 'Delete'}
+    </button>
+  );
+
   const loadSimStock = async () => {
     try {
       const res = await api.get('/sim-stock/summary');
@@ -457,7 +485,8 @@ export default function Recharge() {
                   <th>Mobile Number</th>
                   <th>Operator</th>
                   <th className="text-end">Recharge Amt</th>
-                  <th className="text-end pe-3">Charged Amt</th>
+                  <th className="text-end">Charged Amt</th>
+                  <th className="text-center pe-3" style={{ width: '90px' }}>Action</th>
                 </tr>
               ) : (
                 <tr>
@@ -466,26 +495,27 @@ export default function Recharge() {
                   <th>Operator</th>
                   <th className="text-end">Credit Amt</th>
                   <th className="text-end">Cost Paid</th>
-                  <th className="text-end pe-3">Margin (Profit)</th>
+                  <th className="text-end">Margin (Profit)</th>
+                  <th className="text-center pe-3" style={{ width: '90px' }}>Action</th>
                 </tr>
               )}
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="6" className="text-center py-5 border-0">
+                  <td colSpan="7" className="text-center py-5 border-0">
                     <div className="spinner-border text-secondary" />
                   </td>
                 </tr>
               ) : tab === 'sales' && sales.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="text-center py-5 text-muted border-0">
+                  <td colSpan="7" className="text-center py-5 text-muted border-0">
                     No recharge sales recorded.
                   </td>
                 </tr>
               ) : tab === 'purchases' && purchases.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="text-center py-5 text-muted border-0">
+                  <td colSpan="7" className="text-center py-5 text-muted border-0">
                     No balance purchases recorded.
                   </td>
                 </tr>
@@ -497,7 +527,8 @@ export default function Recharge() {
                     <td>{s.mobile_number}</td>
                     <td><span className="badge bg-light text-dark border border-secondary border-opacity-25">{s.operator}</span></td>
                     <td className="text-end fw-bold">₹{parseFloat(s.amount).toLocaleString()}</td>
-                    <td className="text-end pe-3 fw-bold">₹{parseFloat(s.selling_price).toLocaleString()}</td>
+                    <td className="text-end fw-bold">₹{parseFloat(s.selling_price).toLocaleString()}</td>
+                    <td className="text-center pe-3">{deleteBtn('sale', s)}</td>
                   </tr>
                 ))
               ) : (
@@ -510,7 +541,8 @@ export default function Recharge() {
                       <td><span className="badge bg-light text-dark border border-secondary border-opacity-25">{p.operator}</span></td>
                       <td className="text-end fw-bold">₹{parseFloat(p.amount).toLocaleString()}</td>
                       <td className="text-end fw-bold">₹{parseFloat(p.cost_price).toLocaleString()}</td>
-                      <td className="text-end pe-3 fw-bold text-success">₹{profit.toLocaleString()}</td>
+                      <td className="text-end fw-bold text-success">₹{profit.toLocaleString()}</td>
+                      <td className="text-center pe-3">{deleteBtn('purchase', p)}</td>
                     </tr>
                   );
                 })

@@ -86,11 +86,11 @@ class RemoveTestEntityCommand extends Command
                 }
                 // recharge rows are keyed PURCHASE/SALE + their own id; only take the ones that are theirs
                 if ($purchases->isNotEmpty()) {
-                    $q->orWhere(fn($w) => $w->where('voucher_type', 'PURCHASE')->whereIn('voucher_id', $purchases->pluck('id'))
+                    $q->orWhere(fn($w) => $w->whereIn('voucher_type', ['RECHARGE_PURCHASE', 'PURCHASE'])->whereIn('voucher_id', $purchases->pluck('id'))
                         ->where('particulars', 'like', 'Recharge stock purchased:%'));
                 }
                 if ($sales->isNotEmpty()) {
-                    $q->orWhere(fn($w) => $w->where('voucher_type', 'SALE')->whereIn('voucher_id', $sales->pluck('id'))
+                    $q->orWhere(fn($w) => $w->whereIn('voucher_type', ['RECHARGE_SALE', 'SALE'])->whereIn('voucher_id', $sales->pluck('id'))
                         ->where('particulars', 'like', 'Recharge sale:%'));
                 }
             })->get();
@@ -99,8 +99,8 @@ class RemoveTestEntityCommand extends Command
             if ($entity) {
                 $foreign = $ledgers->filter(fn($l) => $l->entity_id === $entity->id
                     && !(in_array($l->voucher_type, ['RECEIPT', 'PAYMENT'], true) && $allTxIds->contains($l->voucher_id))
-                    && !($l->voucher_type === 'PURCHASE' && $purchases->pluck('id')->contains($l->voucher_id) && str_starts_with($l->particulars, 'Recharge stock purchased:'))
-                    && !($l->voucher_type === 'SALE' && $sales->pluck('id')->contains($l->voucher_id) && str_starts_with($l->particulars, 'Recharge sale:')));
+                    && !(in_array($l->voucher_type, ['RECHARGE_PURCHASE', 'PURCHASE'], true) && $purchases->pluck('id')->contains($l->voucher_id) && str_starts_with($l->particulars, 'Recharge stock purchased:'))
+                    && !(in_array($l->voucher_type, ['RECHARGE_SALE', 'SALE'], true) && $sales->pluck('id')->contains($l->voucher_id) && str_starts_with($l->particulars, 'Recharge sale:')));
                 foreach ($foreign as $l) {
                     $this->error("{$name}: ledger row #{$l->id} ({$l->voucher_type} {$l->particulars}) isn't a recharge/payment — not removing it");
                     $blocked = true;

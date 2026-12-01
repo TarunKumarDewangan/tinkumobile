@@ -28,7 +28,8 @@ class RechargeSale extends Model
         return [
             'entity_id' => $entity->id,
             'date' => $this->sale_date,
-            'voucher_type' => 'SALE',
+            // its own type: plain SALE shares ids with Sale Invoices (see RechargePurchase)
+            'voucher_type' => 'RECHARGE_SALE',
             'particulars' => "Recharge sale: {$this->operator} for {$this->mobile_number}",
             'debit' => $this->selling_price,
             'credit' => 0,
