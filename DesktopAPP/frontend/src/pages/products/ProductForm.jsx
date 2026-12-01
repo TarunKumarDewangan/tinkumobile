@@ -312,8 +312,13 @@ export default function ProductForm() {
     }
   };
 
+  // Selling price is GST-inclusive (18%) for new phones; purchase price is
+  // ex-GST — so take the GST out of the selling price before comparing.
+  // 2nd hand / used phones carry no GST.
+  const sellingHasGst = category_group !== 'old_mobile' && form.condition !== 'used';
+  const sellingExGst = form.selling_price ? parseFloat(form.selling_price) / (sellingHasGst ? 1.18 : 1) : 0;
   const profit = form.selling_price && form.purchase_price
-    ? (parseFloat(form.selling_price) - parseFloat(form.purchase_price)).toFixed(2)
+    ? (sellingExGst - parseFloat(form.purchase_price)).toFixed(2)
     : null;
   const margin = profit && form.purchase_price > 0
     ? ((profit / form.purchase_price) * 100).toFixed(1)
@@ -654,6 +659,7 @@ export default function ProductForm() {
                   <div className="fw-bold" style={{ fontSize:'0.78rem', color: parseFloat(profit) >= 0 ? '#15803d':'#b91c1c' }}>PROFIT PER UNIT</div>
                   <div className="fw-bold fs-5" style={{ color: parseFloat(profit) >= 0 ? '#15803d':'#b91c1c' }}>₹{profit}</div>
                   <div style={{ fontSize:'0.75rem', color: '#555' }}>{margin}% margin</div>
+                  {sellingHasGst && <div style={{ fontSize:'0.68rem', color: '#64748b' }}>after 18% GST on selling price</div>}
                 </div>
               </div>
             )}

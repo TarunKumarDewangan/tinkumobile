@@ -136,7 +136,7 @@ export default function DailyStockLedger() {
                       <th className="text-end" style={{ width: '130px' }}>MOP</th>
                       <th className="text-end" style={{ width: '130px' }}>PURCHASE VALUE</th>
                       <th className="text-end" style={{ width: '120px' }}>SALE REVENUE</th>
-                      <th className="text-end pe-3" style={{ width: '110px' }}>PROFIT</th>
+                      <th className="text-end pe-3" style={{ width: '110px' }} title="Sale price without GST − purchase price without GST">PROFIT</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -231,7 +231,7 @@ export default function DailyStockLedger() {
                                             <th className="text-center">QTY</th>
                                             <th className="text-end">PURCHASE ₹</th>
                                             <th className="text-end">SALE ₹</th>
-                                            <th className="text-end">PROFIT</th>
+                                            <th className="text-end" title="Sale price without GST − purchase price without GST">PROFIT</th>
                                           </tr>
                                         </thead>
                                         <tbody>
@@ -244,7 +244,12 @@ export default function DailyStockLedger() {
                                               <td style={{ textTransform: 'none' }}>{s.customer_name}</td>
                                               <td className="text-center fw-bold text-danger">-{s.quantity}</td>
                                               <td className="text-end text-muted">{parseFloat(s.purchase_price || 0) > 0 ? fmtRs(s.purchase_price) : '—'}<InclGstPrice value={s.purchase_price_incl_gst} /></td>
-                                              <td className="text-end fw-bold text-success">{fmtRs(s.sale_price)}</td>
+                                              <td className="text-end fw-bold text-success">
+                                                {fmtRs(s.sale_price)}
+                                                {s.sale_price_ex_gst != null && Number(s.sale_price_ex_gst) !== Number(s.sale_price) && (
+                                                  <div className="text-muted fw-semibold" style={{ fontSize: '.72rem' }} title="Sale price without the GST on the bill — profit is worked out from this">{roundRupee(s.sale_price_ex_gst)} ex-GST</div>
+                                                )}
+                                              </td>
                                               <td className={`text-end fw-bold ${s.profit == null ? 'text-muted' : (s.profit >= 0 ? 'text-success' : 'text-danger')}`} title={s.profit == null ? 'Purchase price not recorded for this product' : ''}>
                                                 {s.profit == null ? '—' : fmtRs(s.profit)}
                                               </td>

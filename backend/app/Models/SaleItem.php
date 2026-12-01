@@ -17,6 +17,27 @@ class SaleItem extends Model
         'apply_gst' => 'boolean',
     ];
 
+    /** Eager-load this with a sale item to work out priceExGst() without extra queries. */
+    public const GST_WITH = ['invoice.items:id,sale_invoice_id,quantity,unit_price,apply_gst'];
+
+    /**
+     * The sale price of one piece without GST. Sale prices are GST-inclusive;
+     * the bill's actual CGST+SGST is shared across its taxed lines, so a bill
+     * with a hand-typed GST amount, or no GST (kaccha), comes out right too.
+     */
+    public function priceExGst(): float
+    {
+        $price = (float) $this->unit_price;
+        $inv = $this->invoice;
+        $taxed = fn($i) => $i->apply_gst === null || (bool) $i->apply_gst;
+        if (!$inv || !$inv->calculate_gst || !$taxed($this)) return round($price, 2);
+
+        $gst = (float) $inv->cgst_amount + (float) $inv->sgst_amount;
+        $taxedTotal = $inv->items->filter($taxed)->sum(fn($i) => (float) $i->quantity * (float) $i->unit_price);
+        if ($gst <= 0 || $taxedTotal <= 0) return round($price, 2);
+        return round($price * (1 - $gst / $taxedTotal), 2);
+    }
+
     protected static function boot()
     {
         parent::boot();

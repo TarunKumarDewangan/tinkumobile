@@ -367,11 +367,11 @@ class StockController extends Controller
                 ->get();
 
             // Sales OUT
-            $sales = SaleItem::with([
+            $sales = SaleItem::with(array_merge([
                     'product:id,name,purchase_price',
-                    'invoice:id,invoice_no,sale_date,customer_id',
+                    'invoice:id,invoice_no,sale_date,customer_id,calculate_gst,cgst_amount,sgst_amount',
                     'invoice.customer:id,name',
-                ])
+                ], SaleItem::GST_WITH))
                 ->whereHas('invoice', function ($q) use ($shopId, $dateStr) {
                     $q->where('sale_date', $dateStr)->where('is_cancelled', false);
                     if ($shopId) $q->where('shop_id', $shopId);
@@ -414,7 +414,9 @@ class StockController extends Controller
             // are excluded from cost/profit entirely rather than assumed free.
             $saleCost      = $sales->sum(fn($i) => ($i->product?->purchase_price ?? 0) > 0 ? $i->quantity * $i->product->purchase_price : 0);
             $saleCostIncl  = $sales->sum(fn($i) => ($i->product?->purchase_price ?? 0) > 0 ? $i->quantity * $inclCostFor($i->product) : 0);
-            $profitableRevenue = $sales->sum(fn($i) => ($i->product?->purchase_price ?? 0) > 0 ? $i->quantity * ($i->unit_price ?? 0) : 0);
+            // Profit compares like with like: sale price without GST − purchase price
+            // without GST (the GST collected on the sale isn't the shop's money).
+            $profitableRevenue = $sales->sum(fn($i) => ($i->product?->purchase_price ?? 0) > 0 ? $i->quantity * $i->priceExGst() : 0);
 
             $days[] = [
                 'date'           => $dateStr,
@@ -445,9 +447,10 @@ class StockController extends Controller
                         'product_name'   => $i->product?->name,
                         'quantity'       => $i->quantity,
                         'sale_price'     => $i->unit_price,
+                        'sale_price_ex_gst' => $i->priceExGst(),
                         'purchase_price' => $i->product?->purchase_price,
                         'purchase_price_incl_gst' => $purchasePrice > 0 ? $inclCostFor($i->product) : null,
-                        'profit'         => $purchasePrice > 0 ? $i->quantity * (($i->unit_price ?? 0) - $purchasePrice) : null,
+                        'profit'         => $purchasePrice > 0 ? round($i->quantity * ($i->priceExGst() - $purchasePrice), 2) : null,
                         'customer_name'  => $i->invoice?->customer?->name ?? 'Walk-in',
                         'invoice_no'     => $i->invoice?->invoice_no,
                     ];
