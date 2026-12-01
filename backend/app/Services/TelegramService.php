@@ -101,6 +101,35 @@ class TelegramService
     }
 
     /**
+     * Send a file from disk to the broadcast channel (falls back to the
+     * owner's chat when no channel is set). Streams the file, so big backups
+     * don't have to sit in memory. Telegram bots can send up to 50 MB.
+     */
+    public function sendFileToChannel(string $path, string $filename, string $caption = ''): bool
+    {
+        $target = $this->channelId ?: $this->chatId;
+        if (empty($this->botToken) || empty($target)) {
+            Log::warning('Telegram channel not configured. File not sent.', ['file' => $filename]);
+            return false;
+        }
+        try {
+            $fh = fopen($path, 'rb');
+            $response = Http::timeout(300)->attach('document', $fh, $filename)
+                ->post("https://api.telegram.org/bot{$this->botToken}/sendDocument", array_filter([
+                    'chat_id' => $target,
+                    'caption' => mb_substr($caption, 0, 1000),
+                ]));
+            if (is_resource($fh)) fclose($fh);
+            if ($response->successful() && $response->json('ok') === true) return true;
+            Log::error('Telegram sendFileToChannel failed', ['file' => $filename, 'status' => $response->status(), 'body' => $response->body()]);
+            return false;
+        } catch (\Exception $e) {
+            Log::error('Telegram sendFileToChannel exception', ['file' => $filename, 'error' => $e->getMessage()]);
+            return false;
+        }
+    }
+
+    /**
      * Send a file attachment to the dedicated Pending Balance / Promise to
      * Pay group — same target as sendToPendingGroup(), for the one-file HTML
      * report alternative to the chunked text messages.
