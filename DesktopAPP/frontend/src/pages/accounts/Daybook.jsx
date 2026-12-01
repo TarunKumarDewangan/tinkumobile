@@ -177,7 +177,21 @@ export default function Daybook() {
                                         {voucherTypeLabel(entry.display_type || entry.voucher_type)}
                                     </span>
                                 </td>
-                                <td className="small">{entry.particulars}</td>
+                                <td className="small">
+                                    {entry.particulars}
+                                    {/* bills, repairs, recharges: how it was paid, mode by mode */}
+                                    {Array.isArray(entry.payment_modes) && (
+                                        <div className="d-flex flex-wrap gap-1 mt-1">
+                                            {entry.payment_modes.length === 0 ? (
+                                                <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle fw-semibold">Not paid</span>
+                                            ) : entry.payment_modes.map(m => (
+                                                <span key={m.mode} className="badge bg-light text-dark border fw-semibold">
+                                                    {m.mode} ₹{Number(m.amount).toLocaleString('en-IN')}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
+                                </td>
                                 <td className={`text-end fw-bold ${entry.debit > 0 ? 'text-dark' : 'text-muted opacity-25'}`}>
                                     {entry.debit > 0 ? `₹${Number(entry.debit).toLocaleString()}` : '—'}
                                 </td>

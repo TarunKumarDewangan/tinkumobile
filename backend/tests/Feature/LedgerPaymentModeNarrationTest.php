@@ -62,4 +62,39 @@ class LedgerPaymentModeNarrationTest extends TestCase
         $this->assertSame('Received via UPI - Manual settlement for LAXMI MOBILE', $byAmount($day, 20000)['particulars']);
         $this->assertSame('SBI BANK', $byAmount($day, 3000)['payment_mode']);
     }
+
+    public function test_daybook_bill_rows_list_how_they_were_paid()
+    {
+        $customer = \App\Models\Customer::create(['name' => 'RADHESHYAM PATEL', 'phone' => '6261650722']);
+        Entity::firstOrCreate(['name' => 'RADHESHYAM PATEL'], ['type' => 'CUSTOMER', 'opening_balance' => 0]);
+        $sale = \App\Models\SaleInvoice::create([
+            'invoice_no' => 'SAL-1', 'shop_id' => $this->shop->id, 'customer_id' => $customer->id, 'user_id' => $this->owner->id,
+            'sale_date' => now()->toDateString(), 'total_amount' => 15000, 'grand_total' => 15000, 'total_paid' => 15000,
+            'payment_method' => 'cash', 'bill_type' => 'kaccha',
+        ]);
+        $unpaid = \App\Models\SaleInvoice::create([
+            'invoice_no' => 'SAL-2', 'shop_id' => $this->shop->id, 'customer_id' => $customer->id, 'user_id' => $this->owner->id,
+            'sale_date' => now()->toDateString(), 'total_amount' => 900, 'grand_total' => 900, 'total_paid' => 0,
+            'payment_method' => 'cash', 'bill_type' => 'kaccha',
+        ]);
+        $pay = fn($mode, $amt, $extra = []) => Transaction::create($extra + [
+            'shop_id' => $this->shop->id, 'user_id' => $this->owner->id, 'transaction_date' => now()->toDateString(),
+            'type' => 'IN', 'amount' => $amt, 'payment_mode' => $mode, 'category' => 'SALE',
+            'entity_type' => \App\Models\SaleInvoice::class, 'entity_id' => $sale->id,
+        ]);
+        $first = $pay('CASH', 10000);
+        $pay('UPI', 5000);
+        $pay('UPI', 5000, ['mirror_of_transaction_id' => $first->id, 'is_internal_transfer' => true]); // bank copy, not a payment
+
+        $day = collect($this->actingAs($this->owner)->getJson('/api/ledgers/daybook?' . http_build_query([
+            'start_date' => now()->subDay()->toDateString(), 'end_date' => now()->addDay()->toDateString(),
+        ]))->assertOk()->json('entries'));
+
+        $row = $day->first(fn($r) => $r['voucher_type'] === 'SALE' && $r['voucher_id'] === $sale->id);
+        $this->assertEqualsCanonicalizing(
+            [['mode' => 'CASH', 'amount' => 10000], ['mode' => 'UPI', 'amount' => 5000]],
+            $row['payment_modes']
+        );
+        $this->assertSame([], $day->first(fn($r) => $r['voucher_type'] === 'SALE' && $r['voucher_id'] === $unpaid->id)['payment_modes']);
+    }
 }

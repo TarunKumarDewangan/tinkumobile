@@ -48,9 +48,18 @@ class LedgerController extends Controller
             ->get(['id', 'payment_mode', 'category'])
             ->keyBy('id');
 
+        $docModes = $this->documentPaymentModes($ledgers);
+
         foreach ($ledgers as $ledger) {
             $this->labelExchangeRow($ledger, $dayTransactions[$ledger->voucher_id] ?? null);
             $this->labelPaymentMode($ledger, $dayTransactions[$ledger->voucher_id] ?? null);
+            // a bill/repair/recharge row: how its money came in (or went out), mode by mode
+            // only on the document's own charge row (customer side Dr for sales/repairs,
+            // supplier side Cr for purchases) — not e.g. a repair's forwarded-shop cost row
+            $isChargeRow = in_array($ledger->voucher_type, ['PURCHASE', 'RECHARGE_PURCHASE'], true)
+                ? (float) $ledger->credit > 0
+                : (float) $ledger->debit > 0;
+            $ledger->payment_modes = $isChargeRow ? ($docModes[$ledger->voucher_type . ':' . $ledger->voucher_id] ?? null) : null;
             $paymentReceived = null;
             $balance = null;
 
@@ -71,6 +80,84 @@ class LedgerController extends Controller
             'entries' => $ledgers,
             'totals' => $totals
         ]);
+    }
+
+    /**
+     * For Daybook rows that are documents (sale / purchase bill, repair,
+     * recharge), the payments made against each one, totalled per payment
+     * mode: ["SALE:12" => [['mode' => 'CASH', 'amount' => 10000], ...]].
+     * Money in the document's own direction counts +, the other way (refund) −.
+     * Exchange credit shows as EXCHANGE; pay-later (PAYABLE) and the auto-posted
+     * bank copies aren't payments and are skipped. A document with no payment
+     * gets an empty list.
+     */
+    private function documentPaymentModes($ledgers): array
+    {
+        $docs = [
+            // voucher type => [transaction entity_type values, direction of its payments]
+            'SALE'              => [[\App\Models\SaleInvoice::class, 'sale'], 'IN'],
+            'REPAIR'            => [[\App\Models\RepairRequest::class, 'repair'], 'IN'],
+            'RECHARGE_SALE'     => [[\App\Models\RechargeSale::class], 'IN'],
+            'PURCHASE'          => [[\App\Models\PurchaseInvoice::class, 'purchase'], 'OUT'],
+            'RECHARGE_PURCHASE' => [[\App\Models\RechargePurchase::class], 'OUT'],
+        ];
+        $result = [];
+        foreach ($docs as $vType => [$entityTypes, $direction]) {
+            $ids = $ledgers->where('voucher_type', $vType)->pluck('voucher_id')->unique()->filter()->values();
+            if ($ids->isEmpty()) continue;
+            foreach ($ids as $id) $result["{$vType}:{$id}"] = [];
+
+            $txs = \App\Models\Transaction::whereIn('entity_type', $entityTypes)
+                ->whereIn('entity_id', $ids)
+                ->whereNull('mirror_of_transaction_id')
+                ->get(['entity_id', 'type', 'amount', 'payment_mode', 'category']);
+
+            foreach ($txs->groupBy('entity_id') as $docId => $list) {
+                $byMode = [];
+                foreach ($list as $tx) {
+                    $mode = strtoupper(trim((string) $tx->payment_mode));
+                    if ($mode === 'PAYABLE') continue;
+                    if (\App\Models\Transaction::isExchangeEntry($tx->payment_mode, $tx->category)) $mode = 'EXCHANGE';
+                    if ($mode === '') $mode = 'CASH';
+                    $sign = strtoupper((string) $tx->type) === $direction ? 1 : -1;
+                    $byMode[$mode] = ($byMode[$mode] ?? 0) + $sign * (float) $tx->amount;
+                }
+                $result["{$vType}:{$docId}"] = $byMode;
+            }
+
+            // A sale can also be paid by an old-mobile exchange (saved on the
+            // bill as exchange_paid, not always as a transaction) and by a
+            // finance company — same parts as the Payment Received column.
+            // Whatever the bill says was paid beyond the payments found (e.g. a
+            // ledger settlement applied to it by Reconcile) shows as ADJUSTED,
+            // so the chips always add up to the Payment Received column.
+            if ($vType === 'SALE') {
+                $bills = \App\Models\SaleInvoice::whereIn('id', $ids)
+                    ->get(['id', 'total_paid', 'exchange_paid', 'finance_amount', 'finance_payment_status']);
+                foreach ($bills as $bill) {
+                    $m = $result["SALE:{$bill->id}"] ?: [];
+                    $exchange = (float) $bill->exchange_paid;
+                    if ($exchange > ($m['EXCHANGE'] ?? 0)) $m['EXCHANGE'] = $exchange;
+                    $finance = $bill->finance_payment_status === 'RECEIVED' ? (float) $bill->finance_amount : 0.0;
+                    if ($finance > ($m['FINANCE'] ?? 0)) $m['FINANCE'] = $finance;
+                    $gap = ((float) $bill->total_paid + $exchange + $finance) - array_sum($m);
+                    if ($gap > 0.004) $m['ADJUSTED'] = $gap;
+                    $result["SALE:{$bill->id}"] = $m;
+                }
+            } elseif ($vType === 'PURCHASE') {
+                foreach (\App\Models\PurchaseInvoice::whereIn('id', $ids)->get(['id', 'total_paid']) as $bill) {
+                    $m = $result["PURCHASE:{$bill->id}"] ?: [];
+                    $gap = (float) $bill->total_paid - array_sum($m);
+                    if ($gap > 0.004) $m['ADJUSTED'] = $gap;
+                    $result["PURCHASE:{$bill->id}"] = $m;
+                }
+            }
+        }
+
+        return array_map(fn($byMode) => collect($byMode)
+            ->filter(fn($amt) => abs($amt) > 0.004)
+            ->map(fn($amt, $mode) => ['mode' => $mode, 'amount' => round($amt, 2)])
+            ->values()->all(), $result);
     }
 
     /**
