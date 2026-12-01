@@ -9,6 +9,7 @@ import { isAssetEntityType } from '../../utils/assetEntityTypes';
 export default function EntityManager() {
   const [entities, setEntities] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
   const [loading, setLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [editingEntity, setEditingEntity] = useState(null);
@@ -146,15 +147,19 @@ export default function EntityManager() {
     }
   };
 
+  // types present in the list, for the Type filter
+  const typeOptions = Array.from(new Set(entities.map(e => e.type).filter(Boolean))).sort();
+  const shownEntities = typeFilter ? entities.filter(e => e.type === typeFilter) : entities;
+
   const sortedEntities = sortBy
-    ? [...entities].sort((a, b) => {
+    ? [...shownEntities].sort((a, b) => {
         const av = (a[sortBy] ?? '').toString().toUpperCase();
         const bv = (b[sortBy] ?? '').toString().toUpperCase();
         if (av < bv) return sortDir === 'asc' ? -1 : 1;
         if (av > bv) return sortDir === 'asc' ? 1 : -1;
         return 0;
       })
-    : entities;
+    : shownEntities;
 
   const sortIcon = (column) => {
     if (sortBy !== column) return <i className="bi bi-arrow-down-up opacity-25 ms-1" />;
@@ -185,6 +190,18 @@ export default function EntityManager() {
               onChange={handleSearchChange}
             />
           </div>
+          <select
+            className="form-select fw-bold"
+            style={{ width: '220px' }}
+            value={typeFilter}
+            onChange={e => setTypeFilter(e.target.value)}
+            title="Show only one type"
+          >
+            <option value="">ALL TYPES ({entities.length})</option>
+            {typeOptions.map(t => (
+              <option key={t} value={t}>{t.replace(/_/g, ' ')} ({entities.filter(e => e.type === t).length})</option>
+            ))}
+          </select>
           <button className="btn btn-primary" onClick={() => openModal()}>
              + New Entity
           </button>
@@ -196,7 +213,8 @@ export default function EntityManager() {
           <table className="table table-hover align-middle mb-0">
             <thead className="table-light text-uppercase">
               <tr>
-                <th className="ps-4">Entity Name</th>
+                <th className="ps-4" style={{ width: 60 }}>S.No</th>
+                <th>Entity Name</th>
                 <th role="button" onClick={() => toggleSort('type')} style={{ cursor: 'pointer', userSelect: 'none' }}>
                   Type{sortIcon('type')}
                 </th>
@@ -208,13 +226,15 @@ export default function EntityManager() {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="6" className="text-center py-5"><div className="spinner-border text-primary" /></td></tr>
+                <tr><td colSpan="7" className="text-center py-5"><div className="spinner-border text-primary" /></td></tr>
               ) : sortedEntities.length === 0 ? (
-                <tr><td colSpan="6" className="text-center py-5 text-muted">No entities found. {searchTerm ? 'Try a different search term.' : 'Use Auto-Sync or Create New.'}</td></tr>
-              ) : sortedEntities.map(e => (
+                <tr><td colSpan="7" className="text-center py-5 text-muted">No entities found. {typeFilter ? 'No entity of this type in the list.' : searchTerm ? 'Try a different search term.' : 'Use Auto-Sync or Create New.'}</td></tr>
+              ) : sortedEntities.map((e, idx) => (
                 <tr key={e.id}>
-                  <td className="ps-4">
+                  <td className="ps-4 fw-bold text-muted">{idx + 1}</td>
+                  <td>
                     <div className="fw-bold">{e.name} <span className="small text-muted fw-normal">({e.type})</span></div>
+                    {e.address && <div className="x-small text-muted">📍 {e.address}</div>}
                     {e.description && <div className="x-small text-muted">{e.description}</div>}
                   </td>
                   <td>

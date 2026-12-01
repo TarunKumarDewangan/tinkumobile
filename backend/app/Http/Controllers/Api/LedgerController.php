@@ -814,6 +814,7 @@ class LedgerController extends Controller
                 'id' => $entity->id,
                 'name' => $entity->name,
                 'phone' => $entity->phone,
+                'address' => $entity->address,
                 'type' => $entity->type,
                 'opening_balance' => $entity->opening_balance,
                 'balance_type' => $entity->balance_type,
@@ -890,6 +891,7 @@ class LedgerController extends Controller
                 'id' => $entity->id,
                 'name' => $entity->name,
                 'phone' => $entity->phone,
+                'address' => $entity->address,
                 'type' => $entity->type,
                 'balance' => (float)$balance
             ];
