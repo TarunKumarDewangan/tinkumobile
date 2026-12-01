@@ -338,11 +338,27 @@ class StockController extends Controller
         $running  = $openingStock;
         $current  = $fromDate->copy();
 
+        // Purchase cost incl. GST of a sold product = its latest purchase line's
+        // cost incl. that bill's GST (the ex-GST figure stays the product's own
+        // purchase_price, as before). Cached per product across the days.
+        $inclCostCache = [];
+        $inclCostFor = function ($product) use (&$inclCostCache) {
+            if (!$product) return 0.0;
+            if (!array_key_exists($product->id, $inclCostCache)) {
+                $line = PurchaseItem::with(PurchaseItem::GST_WITH)
+                    ->where('product_id', $product->id)->whereNotNull('unit_price')->where('unit_price', '>', 0)
+                    ->whereHas('invoice', fn($q) => $q->where('status', 'received'))
+                    ->latest('id')->first();
+                $inclCostCache[$product->id] = $line ? $line->costInclGst() : (float) $product->purchase_price;
+            }
+            return $inclCostCache[$product->id];
+        };
+
         while ($current->lte($toDate)) {
             $dateStr = $current->toDateString();
 
             // Purchases IN
-            $purchases = PurchaseItem::with(['product:id,name,purchase_price,selling_price', 'invoice:id,invoice_no,supplier_id,purchase_date'])
+            $purchases = PurchaseItem::with(array_merge(['product:id,name,purchase_price,selling_price', 'invoice:id,invoice_no,supplier_id,purchase_date,calculate_gst,cgst_amount,sgst_amount'], PurchaseItem::GST_WITH))
                 ->whereHas('invoice', function ($q) use ($shopId, $dateStr) {
                     $q->where('purchase_date', $dateStr);
                     if ($shopId) $q->where('shop_id', $shopId);
@@ -389,12 +405,15 @@ class StockController extends Controller
 
             // Aggregate purchase value from purchase items
             $purchaseValue = $purchases->sum(fn($i) => $i->quantity * ($i->unit_price ?? $i->product?->purchase_price ?? 0));
+            $inclOf = fn($i) => $i->unit_price !== null ? $i->costInclGst() : (float) ($i->product?->purchase_price ?? 0);
+            $purchaseValueIncl = $purchases->sum(fn($i) => $i->quantity * $inclOf($i));
             $saleRevenue   = $sales->sum(fn($i) => $i->quantity * ($i->unit_price ?? 0));
             // A purchase_price of 0 usually means the cost was never recorded (e.g. a bulk/
             // legacy opening-stock entry), not that the unit genuinely cost nothing. Treating
             // that as a real ₹0 cost would make the sale look like 100% profit, so those items
             // are excluded from cost/profit entirely rather than assumed free.
             $saleCost      = $sales->sum(fn($i) => ($i->product?->purchase_price ?? 0) > 0 ? $i->quantity * $i->product->purchase_price : 0);
+            $saleCostIncl  = $sales->sum(fn($i) => ($i->product?->purchase_price ?? 0) > 0 ? $i->quantity * $inclCostFor($i->product) : 0);
             $profitableRevenue = $sales->sum(fn($i) => ($i->product?->purchase_price ?? 0) > 0 ? $i->quantity * ($i->unit_price ?? 0) : 0);
 
             $days[] = [
@@ -405,24 +424,29 @@ class StockController extends Controller
                 'closing_stock'  => $running,
                 'closing_mop_value' => round($closingMopValue(), 2),
                 'purchase_value' => round($purchaseValue, 2),
+                'purchase_value_incl_gst' => round($purchaseValueIncl, 2),
                 'sale_revenue'   => round($saleRevenue, 2),
                 'sale_cost'      => round($saleCost, 2),
+                'sale_cost_incl_gst' => round($saleCostIncl, 2),
                 'profit'         => round($profitableRevenue - $saleCost, 2),
                 'purchases'      => $purchases->map(fn($i) => [
                     'product_name'   => $i->product?->name,
                     'quantity'       => $i->quantity,
                     'unit_price'     => $i->unit_price ?? $i->product?->purchase_price,
+                    'unit_price_incl_gst' => $inclOf($i),
                     'total_value'    => $i->quantity * ($i->unit_price ?? $i->product?->purchase_price ?? 0),
+                    'total_value_incl_gst' => round($i->quantity * $inclOf($i), 2),
                     'mop'            => $i->selling_price ?? $i->product?->selling_price,
                     'invoice_no'     => $i->invoice?->invoice_no,
                 ])->values(),
-                'sales' => $sales->map(function($i) {
+                'sales' => $sales->map(function($i) use ($inclCostFor) {
                     $purchasePrice = $i->product?->purchase_price ?? 0;
                     return [
                         'product_name'   => $i->product?->name,
                         'quantity'       => $i->quantity,
                         'sale_price'     => $i->unit_price,
                         'purchase_price' => $i->product?->purchase_price,
+                        'purchase_price_incl_gst' => $purchasePrice > 0 ? $inclCostFor($i->product) : null,
                         'profit'         => $purchasePrice > 0 ? $i->quantity * (($i->unit_price ?? 0) - $purchasePrice) : null,
                         'customer_name'  => $i->invoice?->customer?->name ?? 'Walk-in',
                         'invoice_no'     => $i->invoice?->invoice_no,
@@ -444,6 +468,7 @@ class StockController extends Controller
         $totalOut      = array_sum(array_column($days, 'stock_out'));
         $totalRevenue  = array_sum(array_column($days, 'sale_revenue'));
         $totalCost     = array_sum(array_column($days, 'sale_cost'));
+        $totalCostIncl = array_sum(array_column($days, 'sale_cost_incl_gst'));
         $totalProfit   = array_sum(array_column($days, 'profit'));
         $closingStock  = count($days) ? end($days)['closing_stock'] : $openingStock;
         $closingMop    = count($days) ? end($days)['closing_mop_value'] : round($openingMopValue, 2);
@@ -456,6 +481,7 @@ class StockController extends Controller
             'total_out'     => $totalOut,
             'total_revenue' => round($totalRevenue, 2),
             'total_cost'    => round($totalCost, 2),
+            'total_cost_incl_gst' => round($totalCostIncl, 2),
             'total_profit'  => round($totalProfit, 2),
             'days'          => $days,
         ]);

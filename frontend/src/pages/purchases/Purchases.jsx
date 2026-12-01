@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import pinGate from '../../utils/pinGate';
 import { toast } from 'react-toastify';
 import { Modal, Button } from 'react-bootstrap';
+import InclGstPrice from '../../components/InclGstPrice';
 import api from '../../api/axios';
 import { formatDate } from '../../utils/formatters';
 import { useAuth } from '../../contexts/AuthContext';
@@ -712,7 +713,7 @@ export default function Purchases() {
                           <span className="text-muted small">—</span>
                         )}
                       </td>
-                      <td style={{textAlign:'right',fontWeight:700,color:'#475569'}}>₹{parseFloat(p.purchase_price || p.unit_price || 0).toLocaleString('en-IN')}</td>
+                      <td style={{textAlign:'right',fontWeight:700,color:'#475569'}}>₹{parseFloat(p.purchase_price || p.unit_price || 0).toLocaleString('en-IN')}<InclGstPrice value={p.purchase_price_incl_gst} /></td>
                       <td style={{textAlign:'right',fontWeight:700,color:'#16a34a'}}>₹{parseFloat(p.selling_price||0).toLocaleString('en-IN')}</td>
                       <td style={{textAlign:'right',fontWeight:700,color:'#2563eb'}}>₹{parseFloat(p.wholeseller_price||0).toLocaleString('en-IN')}</td>
                       <td style={{fontWeight:600,color:'#475569'}}>
@@ -990,6 +991,7 @@ export default function Purchases() {
               <div className="col-6">
                 <span className="text-muted fw-bold d-block" style={{fontSize:'.65rem'}}>Purchase Price</span>
                 <span className="fw-bold text-dark" style={{fontSize:'.95rem'}}>₹{parseFloat(viewingStock?.purchase_price || viewingStock?.unit_price || 0).toLocaleString('en-IN')}</span>
+                <InclGstPrice value={viewingStock?.purchase_price_incl_gst} />
               </div>
               <div className="col-6">
                 <span className="text-muted fw-bold d-block" style={{fontSize:'.65rem'}}>Retail Selling Price</span>

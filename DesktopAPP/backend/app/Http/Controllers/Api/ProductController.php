@@ -207,25 +207,17 @@ class ProductController extends Controller
     /** Invoice fields needed to work out a purchase line's GST share. */
     private const GST_INVOICE_WITH = ['invoice:id,calculate_gst,cgst_amount,sgst_amount', 'invoice.items:id,purchase_invoice_id,quantity,unit_price,apply_gst'];
 
+    private function costInclGst(\App\Models\PurchaseItem $item): float
+    {
+        return $item->costInclGst();
+    }
+
     /**
      * What one piece on a purchase line really cost: its rate (after trade/cash
      * discount, ex-GST) plus its share of the bill's GST. The GST share is the
      * bill's actual CGST+SGST over its GST-taxable lines, so a bill with a
      * manually typed GST amount — or no GST at all — comes out right too.
      */
-    private function costInclGst(\App\Models\PurchaseItem $item): float
-    {
-        $rate = (float) $item->unit_price;
-        $inv = $item->invoice;
-        $taxed = fn($i) => $i->apply_gst === null || (bool) $i->apply_gst; // not set = taxed (same as InvoiceService)
-        if (!$inv || !$inv->calculate_gst || !$taxed($item)) return round($rate, 2);
-
-        $gst = (float) $inv->cgst_amount + (float) $inv->sgst_amount;
-        $base = $inv->items->filter($taxed)->sum(fn($i) => (float) $i->quantity * (float) $i->unit_price);
-        if ($gst <= 0 || $base <= 0) return round($rate, 2);
-        return round($rate * (1 + $gst / $base), 2);
-    }
-
     /**
      * Latest received purchase cost (incl. GST) per product, for rows that
      * aren't individual phones (accessories, 2nd hand, product groups).
@@ -339,6 +331,7 @@ class ProductController extends Controller
                             'selling_price'    => $item['selling_price'],
                             'wholeseller_price' => $item['product']->wholeseller_price ?? 0,
                             'purchase_price'   => $item['product']->purchase_price ?? 0,
+                            'purchase_price_incl_gst' => (float) ($item['product']->purchase_price ?? 0), // no GST on 2nd hand
                             'incentive_amount' => $item['product']->incentive_amount ?? 0,
                             'min_selling_price' => $item['product']->min_selling_price ?? 0,
                             'max_selling_price' => $item['product']->max_selling_price ?? 0,
@@ -350,12 +343,12 @@ class ProductController extends Controller
                         ];
                     }
                     $grouped[$key]['current_stock'] += $item['quantity'];
-                    $this->trackPurchasePriceRange($grouped[$key], (float) ($item['product']->purchase_price ?? 0));
+                    $this->trackPurchasePriceRange($grouped[$key], (float) ($item['product']->purchase_price ?? 0), (float) ($item['product']->purchase_price ?? 0));
                 }
             }
 
             if ($request->category_group !== 'old_mobile') {
-                $query = \App\Models\PurchaseItem::with(['product.category', 'product.brand', 'invoice.supplier'])
+                $query = \App\Models\PurchaseItem::with(array_merge(['product.category', 'product.brand', 'invoice.supplier'], \App\Models\PurchaseItem::GST_WITH))
                     // "Currently at" shop — not the invoice's (buying) shop, since Stock
                     // Transfer can move a unit to a different shop than the one that paid
                     // for it. The purchase invoice itself (price, supplier, GST, date
@@ -472,6 +465,7 @@ class ProductController extends Controller
                         'name' => $item->product->name,
                         'selling_price' => $item->selling_price, 'wholeseller_price' => $item->wholeseller_price,
                         'purchase_price' => $item->unit_price,
+                        'purchase_price_incl_gst' => $item->costInclGst(),
                         'incentive_amount' => $item->incentive_amount ?? $item->product->incentive_amount,
                         'min_selling_price' => $item->min_selling_price ?? $item->product->min_selling_price,
                         'max_selling_price' => $item->max_selling_price ?? $item->product->max_selling_price,
@@ -491,7 +485,7 @@ class ProductController extends Controller
                         }
                         $grouped[$key]['current_stock'] += $currentStock;
                         $grouped[$key]['attributes']['imeis'] = array_merge($grouped[$key]['attributes']['imeis'], array_column($unsoldImeis, 'imei'));
-                        $this->trackPurchasePriceRange($grouped[$key], (float) $item->unit_price);
+                        $this->trackPurchasePriceRange($grouped[$key], (float) $item->unit_price, $item->costInclGst());
                     } else {
                         foreach ($unsoldImeis as $u) {
                             $rowKey = "item_{$item->id}_{$u['idx']}";
@@ -576,7 +570,10 @@ class ProductController extends Controller
             $query->where('attributes->description', 'like', "%{$request->description}%");
         }
         
-        return ProductResource::collection($query->latest()->get());
+        $products = $query->latest()->get();
+        $costs = $this->latestPurchaseCosts($products->pluck('id'), $shopId);
+        $products->each(fn($p) => $p->setAttribute('purchase_price_incl_gst', $costs[$p->id] ?? (float) $p->purchase_price));
+        return ProductResource::collection($products);
     }
 
     public function store(Request $request)
@@ -863,10 +860,13 @@ class ProductController extends Controller
      * costs, while its purchase_price only carries the first batch's — so keep
      * the lowest and highest cost across everything merged in, for display.
      */
-    private function trackPurchasePriceRange(array &$group, float $price): void
+    private function trackPurchasePriceRange(array &$group, float $price, ?float $inclGst = null): void
     {
         $group['purchase_price_min'] = isset($group['purchase_price_min']) ? min($group['purchase_price_min'], $price) : $price;
         $group['purchase_price_max'] = isset($group['purchase_price_max']) ? max($group['purchase_price_max'], $price) : $price;
+        $incl = $inclGst ?? $price;
+        $group['purchase_price_incl_gst_min'] = isset($group['purchase_price_incl_gst_min']) ? min($group['purchase_price_incl_gst_min'], $incl) : $incl;
+        $group['purchase_price_incl_gst_max'] = isset($group['purchase_price_incl_gst_max']) ? max($group['purchase_price_incl_gst_max'], $incl) : $incl;
     }
 
     private function generateGroupKey($product, $ram, $storage, $color)

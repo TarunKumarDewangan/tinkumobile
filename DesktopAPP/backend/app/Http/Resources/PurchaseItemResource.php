@@ -26,6 +26,8 @@ class PurchaseItemResource extends JsonResource
             'received_quantity' => $this->received_quantity,
             'damaged_quantity' => $this->damaged_quantity,
             'unit_price' => $this->unit_price,
+            // rate + its share of the bill's GST (set where the bill is shown)
+            'cost_incl_gst' => $this->resource->getAttribute('cost_incl_gst'),
             'selling_price' => $this->selling_price,
             'wholeseller_price' => $this->wholeseller_price,
             'min_selling_price' => $this->min_selling_price,

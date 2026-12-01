@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { Modal, Button } from 'react-bootstrap';
+import InclGstPrice from '../../components/InclGstPrice';
 import api from '../../api/axios';
 import { formatDate } from '../../utils/formatters';
 
@@ -260,6 +261,7 @@ export default function PurchaseDetails() {
                       </td>
                       <td className="text-end">
                         <div className="fw-bold">₹{parseFloat(item.unit_price).toLocaleString('en-IN')}</div>
+                        <InclGstPrice value={item.cost_incl_gst} />
                       </td>
                       <td className="text-end fw-bold text-primary">₹{parseFloat(item.total).toLocaleString('en-IN')}</td>
                     </tr>

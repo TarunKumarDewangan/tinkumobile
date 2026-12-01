@@ -5,12 +5,26 @@ import { toast } from 'react-toastify';
 import api from '../../../api/axios';
 import Modal from '../../../components/Modal';
 import { useAuth } from '../../../contexts/AuthContext';
+import { roundRupee, exactRupee } from '../../../utils/rupee';
 import { unitItem, startStickerBatch } from '../../../utils/stickerBatch';
 
 const inr = (n) => `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 // A config group can hold units bought at different costs — show the range
 // instead of implying they all cost the first batch's price.
+// Same, incl. GST (rate + its bill's GST), rounded to the rupee; exact in the tooltip.
+const purchaseInclGstLabel = (p) => {
+  const min = Number(p.purchase_price_incl_gst_min ?? p.purchase_price_incl_gst ?? 0);
+  const max = Number(p.purchase_price_incl_gst_max ?? p.purchase_price_incl_gst ?? 0);
+  if (!max) return '—';
+  return min === max ? roundRupee(min) : `${roundRupee(min)} – ${roundRupee(max)}`;
+};
+const purchaseInclGstExact = (p) => {
+  const min = Number(p.purchase_price_incl_gst_min ?? p.purchase_price_incl_gst ?? 0);
+  const max = Number(p.purchase_price_incl_gst_max ?? p.purchase_price_incl_gst ?? 0);
+  return min === max ? `Exact: ${exactRupee(min)}` : `Exact: ${exactRupee(min)} – ${exactRupee(max)}`;
+};
+
 const purchasePriceLabel = (p) => {
   const min = Number(p.purchase_price_min ?? p.purchase_price ?? 0);
   const max = Number(p.purchase_price_max ?? p.purchase_price ?? 0);
@@ -138,13 +152,14 @@ export default function StockList({ products, loading, filters, handleFilterChan
                 <th>Location</th>
                 <th className="text-center">Stock</th>
                 {showPurchasePrice && <th className="text-end">Purchase (ex-GST)</th>}
+                {showPurchasePrice && <th className="text-end">Purchase (incl. GST)</th>}
                 <th className="text-end">{showPurchasePrice ? 'Sale Price' : 'Price'}</th>
                 <th className="text-end pe-4">Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={8} className="text-center py-5"><div className="spinner-border text-primary"/></td></tr>
+                <tr><td colSpan={9} className="text-center py-5"><div className="spinner-border text-primary"/></td></tr>
               ) : currentItems.map(p => (
                 <tr key={p.id} className="tally-row">
                   <td className="ps-4">
@@ -228,6 +243,11 @@ export default function StockList({ products, loading, filters, handleFilterChan
                       {purchasePriceLabel(p)}
                     </td>
                   )}
+                  {showPurchasePrice && (
+                    <td className="text-end text-nowrap fw-bold" style={{ fontSize: '.85rem', color: '#15803d' }} title={purchaseInclGstExact(p)}>
+                      {purchaseInclGstLabel(p)}
+                    </td>
+                  )}
                   <td className="text-end fw-bold" style={{ fontSize: '.9rem', color: '#1e293b' }}>
                     ₹{parseFloat(p.selling_price || 0).toLocaleString('en-IN')}
                   </td>
@@ -268,7 +288,7 @@ export default function StockList({ products, loading, filters, handleFilterChan
                 </tr>
               ))}
               {products.length === 0 && !loading && (
-                <tr><td colSpan={8} className="text-center py-5 text-muted fw-bold">No matching stocks found</td></tr>
+                <tr><td colSpan={9} className="text-center py-5 text-muted fw-bold">No matching stocks found</td></tr>
               )}
             </tbody>
           </table>

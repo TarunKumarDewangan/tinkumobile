@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from '../../../api/axios';
 import { toast } from 'react-toastify';
+import InclGstPrice from '../../../components/InclGstPrice';
+import { roundRupee } from '../../../utils/rupee';
 
 const fmt = (n) => parseFloat(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 const fmtRs = (n) => '₹' + parseFloat(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
@@ -91,7 +93,7 @@ export default function DailyStockLedger() {
               { label: 'Closing Stock', value: fmt(data.closing_stock), icon: '🏪', color: '#0ea5e9' },
               { label: 'MOP Total', value: fmtRs(data.closing_mop_value), icon: '🏷️', color: '#7c3aed' },
               { label: 'Sale Revenue', value: fmtRs(data.total_revenue), icon: '💰', color: '#10b981' },
-              { label: 'Sale Cost', value: fmtRs(data.total_cost), icon: '🏷️', color: '#ef4444' },
+              { label: 'Sale Cost', value: fmtRs(data.total_cost), sub: data.total_cost_incl_gst > 0 ? `${roundRupee(data.total_cost_incl_gst)} incl. GST` : null, icon: '🏷️', color: '#ef4444' },
               { label: 'Gross Profit', value: fmtRs(data.total_profit), icon: '📈', color: data.total_profit >= 0 ? '#22c55e' : '#ef4444' },
             ].map(t => {
               const isClosing = t.label === 'Closing Stock';
@@ -106,6 +108,7 @@ export default function DailyStockLedger() {
                   <div className="card-body py-2 px-3">
                     <div className="x-small text-muted fw-bold">{t.icon} {t.label}</div>
                     <div className="fw-black mt-1" style={{ fontSize: '1.15rem', color: t.color }}>{t.value}</div>
+                    {t.sub && <div className="text-success fw-semibold" style={{ fontSize: '.7rem' }}>{t.sub}</div>}
                   </div>
                 </div>
               </div>
@@ -170,7 +173,7 @@ export default function DailyStockLedger() {
                           <td className="text-end fw-bold" style={{ color: '#7c3aed' }} title="Market/selling price value of the entire closing stock as of this day">
                             {day.closing_mop_value > 0 ? fmtRs(day.closing_mop_value) : '—'}
                           </td>
-                          <td className="text-end fw-bold text-dark">{day.purchase_value > 0 ? fmtRs(day.purchase_value) : '—'}</td>
+                          <td className="text-end fw-bold text-dark">{day.purchase_value > 0 ? fmtRs(day.purchase_value) : '—'}<InclGstPrice value={day.purchase_value_incl_gst} /></td>
                           <td className="text-end fw-bold text-success">{day.sale_revenue > 0 ? fmtRs(day.sale_revenue) : '—'}</td>
                           <td className={`text-end pe-3 fw-bold ${day.profit >= 0 ? 'text-success' : 'text-danger'}`}>
                             {day.stock_out > 0 ? fmtRs(day.profit) : '—'}
@@ -206,9 +209,9 @@ export default function DailyStockLedger() {
                                                 {p.invoice_no && <div className="text-muted" style={{ fontSize: '.68rem' }}>INV: {p.invoice_no}</div>}
                                               </td>
                                               <td className="text-center fw-bold text-success">+{p.quantity}</td>
-                                              <td className="text-end">{fmtRs(p.unit_price)}</td>
+                                              <td className="text-end">{fmtRs(p.unit_price)}<InclGstPrice value={p.unit_price_incl_gst} /></td>
                                               <td className="text-end text-primary fw-bold">{parseFloat(p.mop || 0) > 0 ? fmtRs(p.mop) : '—'}</td>
-                                              <td className="text-end fw-bold">{fmtRs(p.total_value)}</td>
+                                              <td className="text-end fw-bold">{fmtRs(p.total_value)}<InclGstPrice value={p.total_value_incl_gst} /></td>
                                             </tr>
                                           ))}
                                         </tbody>
@@ -240,7 +243,7 @@ export default function DailyStockLedger() {
                                               </td>
                                               <td style={{ textTransform: 'none' }}>{s.customer_name}</td>
                                               <td className="text-center fw-bold text-danger">-{s.quantity}</td>
-                                              <td className="text-end text-muted">{parseFloat(s.purchase_price || 0) > 0 ? fmtRs(s.purchase_price) : '—'}</td>
+                                              <td className="text-end text-muted">{parseFloat(s.purchase_price || 0) > 0 ? fmtRs(s.purchase_price) : '—'}<InclGstPrice value={s.purchase_price_incl_gst} /></td>
                                               <td className="text-end fw-bold text-success">{fmtRs(s.sale_price)}</td>
                                               <td className={`text-end fw-bold ${s.profit == null ? 'text-muted' : (s.profit >= 0 ? 'text-success' : 'text-danger')}`} title={s.profit == null ? 'Purchase price not recorded for this product' : ''}>
                                                 {s.profit == null ? '—' : fmtRs(s.profit)}

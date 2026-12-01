@@ -730,7 +730,12 @@ class PurchaseInvoiceController extends Controller
         if (! $user->hasFullAccess() && $purchaseInvoice->shop_id !== $user->shop_id) {
             return response()->json(['message' => 'Unauthorized'], 403);
         }
-        return new PurchaseInvoiceResource($purchaseInvoice->load('supplier', 'user', 'items.product'));
+        $purchaseInvoice->load('supplier', 'user', 'items.product');
+        foreach ($purchaseInvoice->items as $item) {
+            $item->setRelation('invoice', $purchaseInvoice);
+            $item->setAttribute('cost_incl_gst', $item->costInclGst());
+        }
+        return new PurchaseInvoiceResource($purchaseInvoice);
     }
 
     public function destroy(Request $request, PurchaseInvoice $purchaseInvoice)

@@ -2,6 +2,7 @@
 import pinGate from '../../utils/pinGate';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import InclGstPrice from '../../components/InclGstPrice';
 import api from '../../api/axios';
 import { useAuth } from '../../contexts/AuthContext';
 
@@ -72,7 +73,7 @@ export default function Products() {
                       </span>
                     )}
                   </td>
-                  <td>₹{p.purchase_price}</td>
+                  <td>₹{p.purchase_price}<InclGstPrice value={p.purchase_price_incl_gst} /></td>
                   <td>₹{p.selling_price}</td>
                   <td>
                     {(() => {

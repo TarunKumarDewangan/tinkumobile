@@ -24,6 +24,8 @@ class ProductResource extends JsonResource
             'brand_id' => $this->brand_id,
             'brand' => $this->whenLoaded('brand'),
             'purchase_price' => $this->purchase_price,
+            // latest purchase cost incl. its bill's GST (set by the list that needs it)
+            'purchase_price_incl_gst' => $this->resource->getAttribute('purchase_price_incl_gst'),
             'selling_price' => $this->selling_price,
             'wholeseller_price' => $this->wholeseller_price,
             'min_selling_price' => $this->min_selling_price,
