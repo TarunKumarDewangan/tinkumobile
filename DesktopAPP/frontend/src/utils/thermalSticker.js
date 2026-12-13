@@ -10,16 +10,18 @@ export const PAPER_WIDTH_MM = 58;
  * inside the label, so the printed area is narrower than the full 48 mm head:
  *  - heightMm: label height, gapMm: blank gap between labels (each sticker advances height + gap)
  *  - widthMm: width actually printed, shiftMm: move the print right from the head's left edge
+ *  - topMm: move the print down inside the label (centres it when it sits too high)
  *  - autoGap: after each sticker let the printer's gap sensor find the next label (GS FF)
  *    instead of feeding a fixed height + gap — nothing drifts on a long run
  */
-export const DEFAULT_LAYOUT = { heightMm: 23.5, gapMm: 3, widthMm: 40, shiftMm: 0, autoGap: false };
+export const DEFAULT_LAYOUT = { heightMm: 23.5, gapMm: 3, widthMm: 40, shiftMm: 0, topMm: 0, autoGap: false };
 export function normalizeLayout(l = {}) {
   const num = (v, d, min, max) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
   const shiftMm = num(l.shiftMm, DEFAULT_LAYOUT.shiftMm, 0, 20);
   return {
     heightMm: num(l.heightMm, DEFAULT_LAYOUT.heightMm, 15, 60),
     gapMm: num(l.gapMm, DEFAULT_LAYOUT.gapMm, 0, 20),
+    topMm: num(l.topMm, DEFAULT_LAYOUT.topMm, 0, 15),
     autoGap: l.autoGap === true,
     shiftMm,
     widthMm: Math.min(PRINT_WIDTH_MM - shiftMm, num(l.widthMm, DEFAULT_LAYOUT.widthMm, 25, PRINT_WIDTH_MM)),
@@ -335,9 +337,15 @@ export async function downloadStickerImages(items) {
  * With autoGap the printer's gap sensor moves to the start of the next label instead
  * (GS FF), so a small mismatch in label size can't add up over a long run.
  */
-export function escposForCanvases(canvases, gapMm = 0, autoGap = false) {
+export function escposForCanvases(canvases, gapMm = 0, autoGap = false, topMm = 0) {
   const bytes = [0x1b, 0x40]; // ESC @ init
+  const feed = (dots) => { while (dots > 0) { const n = Math.min(255, dots); bytes.push(0x1b, 0x4a, n); dots -= n; } }; // ESC J n
+  const gapDots = Math.round(gapMm * DOTS_PER_MM);
+  // "Move down": blank feed before each sticker. Without autoGap it's taken back off the
+  // gap below so the label-to-label distance stays the same — so it can't exceed the gap.
+  const topDots = Math.min(Math.round(topMm * DOTS_PER_MM), autoGap ? Infinity : gapDots);
   for (const c of canvases) {
+    feed(topDots);
     const ctx = c.getContext('2d');
     const { width, height } = c;
     const data = ctx.getImageData(0, 0, width, height).data;
@@ -365,8 +373,7 @@ export function escposForCanvases(canvases, gapMm = 0, autoGap = false) {
       bytes.push(0x1d, 0x0c); // GS FF — feed to the start of the next label (gap sensor)
       continue;
     }
-    let gap = Math.round(gapMm * DOTS_PER_MM);
-    while (gap > 0) { const n = Math.min(255, gap); bytes.push(0x1b, 0x4a, n); gap -= n; } // ESC J n — feed n dots
+    feed(gapDots - topDots);
   }
   return new Uint8Array(bytes);
 }
@@ -394,7 +401,7 @@ export function printCanvasesInBrowser(canvases, layout) {
     html, body { margin: 0; padding: 0; background: #fff; }
     .p { width: ${PAPER_WIDTH_MM}mm; height: ${pageMm}mm; display: flex; justify-content: center; align-items: flex-start; overflow: hidden; page-break-after: always; break-after: page; }
     .p:last-child { page-break-after: auto; break-after: auto; }
-    img { width: ${PRINT_WIDTH_MM}mm; height: ${heightMm}mm; image-rendering: pixelated; }
+    img { width: ${PRINT_WIDTH_MM}mm; height: ${heightMm}mm; margin-top: ${L.topMm}mm; image-rendering: pixelated; }
   </style></head><body>${imgs}</body></html>`;
 
   const frame = document.createElement('iframe');

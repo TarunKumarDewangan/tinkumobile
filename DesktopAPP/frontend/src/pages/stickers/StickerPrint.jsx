@@ -23,6 +23,7 @@ const LAYOUT_FIELDS = [
   { key: 'gapMm', label: 'Gap between labels' },
   { key: 'widthMm', label: 'Print width' },
   { key: 'shiftMm', label: 'Move right' },
+  { key: 'topMm', label: 'Move down' },
 ];
 
 export default function StickerPrint() {
@@ -66,12 +67,12 @@ export default function StickerPrint() {
   const direct = canPrintDirect && !isAndroid;
   const [sending, setSending] = useState(false);
   const printPc = (items = canvases) => printCanvasesInBrowser(items, layout);
-  const printMobile = (items) => sendToRawBT(escposForCanvases(items, layout.gapMm, layout.autoGap));
+  const printMobile = (items) => sendToRawBT(escposForCanvases(items, layout.gapMm, layout.autoGap, layout.topMm));
   // PC direct: raw printer data straight to the printer's COM/USB port — sharp, no print dialog
   const printPcDirect = async (items = canvases, choosePort = false) => {
     setSending(true);
     try {
-      await printDirect(escposForCanvases(items, layout.gapMm, layout.autoGap), { choosePort });
+      await printDirect(escposForCanvases(items, layout.gapMm, layout.autoGap, layout.topMm), { choosePort });
       toast.success(`Sent ${items.length} sticker${items.length === 1 ? '' : 's'} to the printer`);
     } catch (e) {
       if (e?.name === 'NotFoundError') return; // port picker closed
@@ -181,7 +182,7 @@ export default function StickerPrint() {
                 <button type="button" className="btn btn-outline-primary btn-sm" onClick={testRun} title="Prints the first sticker 5 times in a row, to check drifting">🧪 Test {CAL_RUN} in a row</button>
               </div>
               <div className="small text-muted mt-2">
-                Cut on the right? Lower <b>Print width</b>. Too close to the left edge? Raise <b>Move right</b>.
+                Cut on the right? Lower <b>Print width</b>. Too close to the left edge? Raise <b>Move right</b>. Sitting too high on the label? Raise <b>Move down</b> (without Auto gap, up to the gap).
                 Each print drifting into the next label? Adjust <b>Gap between labels</b> — or use the two options below.
               </div>
 
