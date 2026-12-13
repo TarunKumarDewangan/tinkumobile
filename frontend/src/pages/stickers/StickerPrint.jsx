@@ -8,7 +8,7 @@ import { canPrintDirect, printDirect, downloadStickerImages, renderSticker, escp
 const SETTINGS_KEY = 'stickerPrintSettings';
 // Bump when DEFAULT_LAYOUT changes for the shop's roll: a device whose saved setup is from an
 // older version starts once from the new defaults (its copies count is kept).
-const LAYOUT_VERSION = 2;
+const LAYOUT_VERSION = 3;
 const RAWBT_BATCH = 12; // stickers per send — keeps the Android hand-off small and reliable
 const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 
