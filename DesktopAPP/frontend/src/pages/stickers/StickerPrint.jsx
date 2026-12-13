@@ -6,15 +6,19 @@ import { toast } from 'react-toastify';
 import { canPrintDirect, printDirect, downloadStickerImages, renderSticker, escposForCanvases, sendToRawBT, printCanvasesInBrowser, DEFAULT_LAYOUT, normalizeLayout, PRINT_WIDTH_MM } from '../../utils/thermalSticker';
 
 const SETTINGS_KEY = 'stickerPrintSettings';
+// Bump when DEFAULT_LAYOUT changes for the shop's roll: a device whose saved setup is from an
+// older version starts once from the new defaults (its copies count is kept).
+const LAYOUT_VERSION = 2;
 const RAWBT_BATCH = 12; // stickers per send — keeps the Android hand-off small and reliable
 const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 
 function loadSettings() {
   try {
     const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-    return { copies: Math.min(10, Math.max(1, parseInt(s.copies) || 1)), layout: normalizeLayout(s.layout) };
+    const layout = s.layoutVersion === LAYOUT_VERSION ? normalizeLayout(s.layout) : { ...DEFAULT_LAYOUT };
+    return { copies: Math.min(10, Math.max(1, parseInt(s.copies) || 1)), layout, layoutVersion: LAYOUT_VERSION };
   } catch {
-    return { copies: 1, layout: { ...DEFAULT_LAYOUT } };
+    return { copies: 1, layout: { ...DEFAULT_LAYOUT }, layoutVersion: LAYOUT_VERSION };
   }
 }
 

@@ -14,7 +14,8 @@ export const PAPER_WIDTH_MM = 58;
  *  - autoGap: after each sticker let the printer's gap sensor find the next label (GS FF)
  *    instead of feeding a fixed height + gap — nothing drifts on a long run
  */
-export const DEFAULT_LAYOUT = { heightMm: 23.5, gapMm: 3, widthMm: 40, shiftMm: 0, topMm: 0, autoGap: false };
+// The shop's roll: 2 in wide × 1⅛ in (≈ 50.8 × 28.5 mm) labels with a ~3 mm gap.
+export const DEFAULT_LAYOUT = { heightMm: 28.5, gapMm: 3, widthMm: 44, shiftMm: 2, topMm: 0, autoGap: false };
 export function normalizeLayout(l = {}) {
   const num = (v, d, min, max) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
   const shiftMm = num(l.shiftMm, DEFAULT_LAYOUT.shiftMm, 0, 20);
