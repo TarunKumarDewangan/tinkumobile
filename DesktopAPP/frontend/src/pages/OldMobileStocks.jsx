@@ -4,6 +4,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import api from '../api/axios';
 import { useAuth } from '../contexts/AuthContext';
+import { startStickerBatch } from '../utils/stickerBatch';
 
 export default function OldMobileStocks() {
   const { user, isOwner, hasFullAccess } = useAuth();
@@ -75,6 +76,16 @@ export default function OldMobileStocks() {
     }
   };
 
+  // Phones ticked for printing stickers together (2nd hand: no GST, PP = purchase price)
+  const [picked, setPicked] = useState({});
+  const pickedRows = Object.values(picked);
+  const togglePick = (p) => setPicked(prev => {
+    const next = { ...prev };
+    if (next[p.id]) delete next[p.id]; else next[p.id] = p;
+    return next;
+  });
+  const printPicked = () => startStickerBatch(navigate, pickedRows.map(p => ({ product_id: p.id, qty: 1, purchase_price: p.purchase_price })));
+
   // Filtered by search query on front-end for quick feedback
   const filteredProducts = products.filter(p => 
     p.name?.toLowerCase().includes(search.toLowerCase()) ||
@@ -103,6 +114,17 @@ export default function OldMobileStocks() {
                 {shops.map(s => <option key={s.id} value={s.id}>{s.name.toUpperCase()}</option>)}
               </select>
             </div>
+          )}
+          <button
+            className="btn btn-primary fw-bold d-flex align-items-center gap-2"
+            disabled={!pickedRows.length}
+            onClick={printPicked}
+            title="Tick phones below, then print a sticker for each"
+          >
+            🏷️ Print Stickers{pickedRows.length ? ` (${pickedRows.length})` : ''}
+          </button>
+          {pickedRows.length > 0 && (
+            <button className="btn btn-link btn-sm text-muted p-0" onClick={() => setPicked({})}>Clear</button>
           )}
           <button onClick={loadStocks} className="btn btn-outline-light d-flex align-items-center gap-2">
             <span>🔄</span> Refresh
@@ -141,6 +163,19 @@ export default function OldMobileStocks() {
             <table className="table  table-hover align-middle mb-0">
               <thead>
                 <tr>
+                  <th className="py-3 ps-3" style={{ width: 36 }}>
+                    <input
+                      type="checkbox"
+                      className="form-check-input"
+                      title="Tick all shown"
+                      checked={filteredProducts.length > 0 && filteredProducts.every(p => picked[p.id])}
+                      onChange={e => setPicked(prev => {
+                        const next = { ...prev };
+                        filteredProducts.forEach(p => { if (e.target.checked) next[p.id] = p; else delete next[p.id]; });
+                        return next;
+                      })}
+                    />
+                  </th>
                   <th className="py-3 px-4 text-muted">Device Name</th>
                   <th className="py-3 text-muted">IMEI / Serial</th>
                   <th className="py-3 text-muted">Specs</th>
@@ -154,7 +189,10 @@ export default function OldMobileStocks() {
               </thead>
               <tbody>
                 {filteredProducts.map(p => (
-                  <tr key={p.id} className="border-bottom-dark">
+                  <tr key={p.id} className="border-bottom-dark" style={picked[p.id] ? { background: '#eef2ff' } : undefined}>
+                    <td className="py-3 ps-3">
+                      <input type="checkbox" className="form-check-input" checked={!!picked[p.id]} onChange={() => togglePick(p)} />
+                    </td>
                     <td className="py-3 px-4">
                       <div className="d-flex align-items-center gap-3">
                         <div className="rounded-circle bg-secondary d-flex align-items-center justify-content-center text-dark font-bold" style={{ width: '40px', height: '40px', fontSize: '1.2rem' }}>
@@ -211,7 +249,7 @@ export default function OldMobileStocks() {
                 ))}
                 {filteredProducts.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="text-center py-5 text-muted">
+                    <td colSpan={10} className="text-center py-5 text-muted">
                       <div className="fs-1 mb-2">📭</div>
                       No second-hand mobile devices currently in stock.
                     </td>

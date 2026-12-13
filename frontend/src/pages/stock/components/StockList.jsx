@@ -6,7 +6,7 @@ import api from '../../../api/axios';
 import Modal from '../../../components/Modal';
 import { useAuth } from '../../../contexts/AuthContext';
 import { roundRupee, exactRupee } from '../../../utils/rupee';
-import { unitItem, startStickerBatch } from '../../../utils/stickerBatch';
+import { unitItem, startStickerBatch, stockRowItems } from '../../../utils/stickerBatch';
 
 const inr = (n) => `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
@@ -42,6 +42,20 @@ export default function StockList({ products, loading, filters, handleFilterChan
 
   const [stickerBusy, setStickerBusy] = useState(null);
 
+  // Rows ticked for printing stickers together — kept across pages, keyed by row id.
+  const [picked, setPicked] = useState({});
+  const pickedRows = Object.values(picked);
+  const pickedStickers = pickedRows.reduce((n, r) => n + stockRowItems(r).length, 0);
+  const togglePick = (row) => setPicked(prev => {
+    const next = { ...prev };
+    if (next[row.id]) delete next[row.id]; else next[row.id] = row;
+    return next;
+  });
+  const printPicked = () => {
+    if (!pickedRows.length) return;
+    startStickerBatch(navigate, pickedRows.flatMap(stockRowItems));
+  };
+
   // Print one sticker for this stock row: look the piece up in the sticker
   // list (it knows each phone's own IMEI/config and the purchase cost incl.
   // GST), then go straight to Set Prices with just this item.
@@ -73,6 +87,9 @@ export default function StockList({ products, loading, filters, handleFilterChan
   useEffect(() => {
     setCurrentPage(1);
   }, [filters]);
+
+  // grouped and single rows have different ids — start the selection over
+  useEffect(() => { setPicked({}); }, [filters.group_by_config]);
 
   const totalItems = products.length;
   const totalPages = Math.ceil(totalItems / itemsPerPage) || 1;
@@ -135,6 +152,20 @@ export default function StockList({ products, loading, filters, handleFilterChan
           />
           <span style={{fontSize:'.75rem',fontWeight:800,color:'#475569',letterSpacing:.5}}>GROUP BY SAME CONFIGURATION</span>
         </label>
+
+        <div className="d-flex align-items-center gap-2 me-auto ms-3">
+          <button
+            className="btn btn-primary btn-sm fw-bold rounded-pill px-3"
+            disabled={!pickedRows.length}
+            onClick={printPicked}
+            title="Tick rows below, then print a sticker for each phone"
+          >
+            🏷️ PRINT STICKERS{pickedRows.length ? ` (${pickedStickers})` : ''}
+          </button>
+          {pickedRows.length > 0 && (
+            <button className="btn btn-link btn-sm text-muted p-0" onClick={() => setPicked({})}>Clear</button>
+          )}
+        </div>
         
         <button className="pm-clear-btn" style={{borderColor:'#6366f1',color:'#6366f1',background:'#f5f3ff'}}>
           📊 VIEW FULL REPORT
@@ -146,7 +177,20 @@ export default function StockList({ products, loading, filters, handleFilterChan
           <table className="custom-tally-table">
             <thead>
               <tr>
-                <th className="ps-4">Product Name</th>
+                <th className="ps-3" style={{ width: 36 }}>
+                  <input
+                    type="checkbox"
+                    className="form-check-input"
+                    title="Tick all on this page"
+                    checked={currentItems.length > 0 && currentItems.every(r => picked[r.id])}
+                    onChange={e => setPicked(prev => {
+                      const next = { ...prev };
+                      currentItems.forEach(r => { if (e.target.checked) next[r.id] = r; else delete next[r.id]; });
+                      return next;
+                    })}
+                  />
+                </th>
+                <th className="ps-2">Product Name</th>
                 <th>Configuration</th>
                 <th>IMEI / SN</th>
                 <th>Location</th>
@@ -159,10 +203,13 @@ export default function StockList({ products, loading, filters, handleFilterChan
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={9} className="text-center py-5"><div className="spinner-border text-primary"/></td></tr>
+                <tr><td colSpan={10} className="text-center py-5"><div className="spinner-border text-primary"/></td></tr>
               ) : currentItems.map(p => (
-                <tr key={p.id} className="tally-row">
-                  <td className="ps-4">
+                <tr key={p.id} className="tally-row" style={picked[p.id] ? { background: '#eef2ff' } : undefined}>
+                  <td className="ps-3">
+                    <input type="checkbox" className="form-check-input" checked={!!picked[p.id]} onChange={() => togglePick(p)} />
+                  </td>
+                  <td className="ps-2">
                     <div className="fw-bold text-dark" style={{ fontSize: '.88rem' }}>
                       {p.brand ? p.brand.name.toUpperCase() + ' ' : ''}{p.name.toUpperCase()}
                     </div>
@@ -288,7 +335,7 @@ export default function StockList({ products, loading, filters, handleFilterChan
                 </tr>
               ))}
               {products.length === 0 && !loading && (
-                <tr><td colSpan={9} className="text-center py-5 text-muted fw-bold">No matching stocks found</td></tr>
+                <tr><td colSpan={10} className="text-center py-5 text-muted fw-bold">No matching stocks found</td></tr>
               )}
             </tbody>
           </table>

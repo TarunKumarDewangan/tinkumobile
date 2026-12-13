@@ -93,7 +93,18 @@ export default function StickerPrices() {
       <div className="page-header">
         <h2>💰 Set Sticker Prices</h2>
         <div className="d-flex gap-2">
-          <Link to="/stickers/generate" className="btn btn-outline-secondary btn-sm">← Back to Selection</Link>
+          {/* back to wherever the stickers were picked (Generate Stickers, Stocks, 2nd Stocks) */}
+          <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => navigate(-1)}>← Back to Selection</button>
+          {rows.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-outline-success btn-sm fw-bold"
+              title="Put each sticker's MOP in its Best Price (change any one after)"
+              onClick={() => setRows(prev => prev.map(r => ({ ...r, price: r.mop || r.selling_price || r.price })))}
+            >
+              Best Price = MOP (all)
+            </button>
+          )}
           {rows.length > 0 && (
             <button className="btn btn-primary btn-sm fw-bold" disabled={!allPricesFilled} onClick={handlePrint}>
               🖨️ Continue to Print
