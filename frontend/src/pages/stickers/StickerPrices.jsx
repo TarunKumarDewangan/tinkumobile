@@ -54,7 +54,9 @@ export default function StickerPrices() {
               storage: p.attributes?.storage || '',
               color: p.attributes?.color || '',
               selling_price: p.selling_price,
-              purchase_price: p.purchase_price,
+              // PP: what the owner paid (incl. GST when the bill had GST), rounded to the rupee.
+              // Editable here for this print only — the purchase records aren't touched.
+              purchase_price: parseFloat(p.purchase_price || 0) > 0 ? Math.round(parseFloat(p.purchase_price)) : '',
               mrp: suggestedMrp || '',
               mop: parseFloat(p.selling_price || 0) > 0 ? p.selling_price : '',
               price: '',
@@ -110,6 +112,10 @@ export default function StickerPrices() {
                 <th>Model</th>
                 <th>RAM / Storage / Color</th>
                 <th>Condition</th>
+                <th style={{ width: 140 }}>
+                  PP ₹
+                  <div className="fw-normal text-muted" style={{ fontSize: '0.7rem' }}>purchase, prints as code</div>
+                </th>
                 <th style={{ width: 140 }}>MRP ₹</th>
                 <th style={{ width: 140 }}>MOP ₹</th>
                 <th style={{ width: 140 }}>
@@ -132,6 +138,11 @@ export default function StickerPrices() {
                     <span className={`badge ${r.condition === 'new' ? 'bg-success' : 'bg-secondary'}`}>
                       {r.condition === 'new' ? 'NEW' : 'USED'}
                     </span>
+                  </td>
+                  <td>
+                    <input type="number" min="0" className="form-control form-control-sm"
+                      title="Only changes this sticker — the purchase isn't changed"
+                      value={r.purchase_price} onChange={e => updateRow(r.key, 'purchase_price', e.target.value)} />
                   </td>
                   <td>
                     <input type="number" min="0" className="form-control form-control-sm"
