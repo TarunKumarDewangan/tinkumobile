@@ -64,25 +64,20 @@ export function labelTemplate(s, { shopName, date = new Date() }) {
     return (fit * 1.25) / DOTS;
   };
 
-  // top line: purchase-price code (left corner) + shop name
-  const buy = priceCode(s.purchase_price);
-  let shopL = colL;
-  if (buy) {
-    items.push(textItem(buy, { x: MARGIN, y: MARGIN, size: 14, bold: true }));
-    shopL = MARGIN + textWidthMm(buy, 14, true) + 1;
-  }
-  const topH = centred(String(shopName || '').toUpperCase(), 16, true, MARGIN, shopL);
+  // top line: shop name
+  const topH = centred(String(shopName || '').toUpperCase(), 16, true, MARGIN, colL);
 
   // middle lines, spread between the top line and the bottom margin
   const d = `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getFullYear()).slice(2)}`;
   const specs = ([s.ram, s.storage].filter(Boolean).join(' / ') + (s.color ? `  ${String(s.color).toUpperCase()}` : '')).trim();
   const mrp = parseFloat(s.mrp || 0);
+  const mop = parseFloat(s.mop || 0);
   const lines = [
     [`${d}  ${s.condition === 'new' ? 'NEW' : 'USED'}`, 13, true],
     [String(s.name || ''), 16, true],
     specs && [specs, 14, false],
     s.imei && [`IMEI ${s.imei}`, 12, false],
-    mrp > 0 && [`MRP: ₹${mrp.toLocaleString('en-IN')}`, 15, true],
+    mop > 0 ? [`MOP: ₹${mop.toLocaleString('en-IN')}`, 15, true] : mrp > 0 && [`MRP: ₹${mrp.toLocaleString('en-IN')}`, 15, true],
   ].filter(Boolean);
   const top = MARGIN + topH + 1.5;
   const bottom = PAGE_H - MARGIN;
@@ -91,11 +86,11 @@ export function labelTemplate(s, { shopName, date = new Date() }) {
   let y = top;
   lines.forEach(([t, size, bold], i) => { centred(t, size, bold, y); y += heights[i] + gap; });
 
-  // bottom-left corner: MOP
-  const mop = parseFloat(s.mop || 0);
-  if (mop > 0) {
+  // bottom-left corner: purchase-price code
+  const buy = priceCode(s.purchase_price);
+  if (buy) {
     const size = 15;
-    items.push(textItem(`MOP ₹${mop.toLocaleString('en-IN')}`, { x: MARGIN, y: PAGE_H - MARGIN - (size * 1.25) / DOTS, size, bold: true }));
+    items.push(textItem(`PP: ${buy}`, { x: MARGIN, y: PAGE_H - MARGIN - (size * 1.25) / DOTS, size, bold: false }));
   }
 
   // bottom-right corner: selling-price code, under the QR area

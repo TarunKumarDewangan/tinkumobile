@@ -111,8 +111,8 @@ function drawQr(ctx, text, x, areaH, maxSize = 190, top = 0) {
  * Draw one sticker as a black/white canvas 384 dots wide (the full head); content sits inside
  * [shift, shift + width] so it lands on the label. Layout (owner's design):
  *   top:    date + NEW|USED (left)                       SHOP NAME (right)
- *   middle: model / RAM·storage·colour / IMEI / MRP (centred)   QR (right)
- *   bottom: MOP + purchase-price code (left)             selling-price code (right)
+ *   middle: model / RAM·storage·colour / IMEI / MOP (centred)   QR (right)
+ *   bottom: "PP:" purchase-price code (left)             selling-price code (right)
  * Purchase and selling price are never printed as numbers — only their BLACKWHITE codes.
  */
 export function renderSticker(s, { shopName, layout, date = new Date() }) {
@@ -149,30 +149,18 @@ export function renderSticker(s, { shopName, layout, date = new Date() }) {
   const shopSize = fitFont(ctx, shop, 'bold', TOP, 9, inR - inL - dateW - 10);
   write(shop, inR, pad + (TOP - shopSize), shopSize, 'bold', 'right');
 
-  // ── bottom line: MOP then purchase code (left), selling code (right) — codes solid black, plain weight
+  // ── bottom line: "PP:" + purchase code (left), selling code (right) — solid black, plain weight.
+  // The purchase price is what the owner paid: incl. the bill's GST when GST was charged.
   const BOT = 18;
   const botY = H - pad - BOT;
   const buy = priceCode(s.purchase_price);
   const sell = priceCode(s.price);
-  const mopVal = parseFloat(s.mop || 0);
-  ctx.font = `normal ${BOT}px ${FONT}`;
-  const sellW = sell ? ctx.measureText(sell).width : 0;
-  const buyW = buy ? ctx.measureText(buy).width : 0;
-  let x = inL;
-  if (mopVal > 0) {
-    const mop = `MOP ₹${mopVal.toLocaleString('en-IN')}`;
-    // whatever room is left beside the two codes
-    const room = inR - inL - sellW - (buy ? buyW + 12 : 0) - 10;
-    const size = fitFont(ctx, mop, 'bold', BOT, 10, room);
-    write(mop, inL, botY + (BOT - size), size, 'bold', 'left');
-    x = inL + ctx.measureText(mop).width + 12;
-  }
-  if (buy) write(buy, x, botY, BOT, 'normal', 'left');
+  if (buy) write(`PP: ${buy}`, inL, botY, BOT, 'normal', 'left');
   if (sell) write(sell, inR, botY, BOT, 'normal', 'right');
 
   // ── middle band between the two lines
   const midTop = pad + TOP + 6;
-  const midBot = (buy || sell || mopVal > 0) ? botY - 6 : H - pad;
+  const midBot = (buy || sell) ? botY - 6 : H - pad;
   const midH = midBot - midTop;
 
   // QR on the right, as big as the band allows (max ~40% of the width)
@@ -209,8 +197,11 @@ export function renderSticker(s, { shopName, layout, date = new Date() }) {
   const specs = ([s.ram, s.storage].filter(Boolean).join(' / ') + (s.color ? `  ${String(s.color).toUpperCase()}` : '')).trim();
   if (specs) line(specs, 18, 10, 'normal');
   if (s.imei) { line(`IMEI ${s.imei}`, 15, 9, 'normal'); rows[rows.length - 1].imei = true; }
+  // MOP is the price shown to the customer (MRP only if no MOP was entered)
+  const mopVal = parseFloat(s.mop || 0);
   const mrpVal = parseFloat(s.mrp || 0);
-  if (mrpVal > 0) line(`MRP: ₹${mrpVal.toLocaleString('en-IN')}`, 19, 10, 'bold');
+  if (mopVal > 0) line(`MOP: ₹${mopVal.toLocaleString('en-IN')}`, 19, 10, 'bold');
+  else if (mrpVal > 0) line(`MRP: ₹${mrpVal.toLocaleString('en-IN')}`, 19, 10, 'bold');
 
   // drop the IMEI line if everything doesn't fit (it is inside the QR anyway)
   const total = () => rows.reduce((a, r) => a + r.h, 0);
