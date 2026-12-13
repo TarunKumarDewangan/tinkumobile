@@ -10,14 +10,17 @@ export const PAPER_WIDTH_MM = 58;
  * inside the label, so the printed area is narrower than the full 48 mm head:
  *  - heightMm: label height, gapMm: blank gap between labels (each sticker advances height + gap)
  *  - widthMm: width actually printed, shiftMm: move the print right from the head's left edge
+ *  - autoGap: after each sticker let the printer's gap sensor find the next label (GS FF)
+ *    instead of feeding a fixed height + gap — nothing drifts on a long run
  */
-export const DEFAULT_LAYOUT = { heightMm: 23.5, gapMm: 3, widthMm: 40, shiftMm: 0 };
+export const DEFAULT_LAYOUT = { heightMm: 23.5, gapMm: 3, widthMm: 40, shiftMm: 0, autoGap: false };
 export function normalizeLayout(l = {}) {
   const num = (v, d, min, max) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
   const shiftMm = num(l.shiftMm, DEFAULT_LAYOUT.shiftMm, 0, 20);
   return {
     heightMm: num(l.heightMm, DEFAULT_LAYOUT.heightMm, 15, 60),
-    gapMm: num(l.gapMm, DEFAULT_LAYOUT.gapMm, 0, 10),
+    gapMm: num(l.gapMm, DEFAULT_LAYOUT.gapMm, 0, 20),
+    autoGap: l.autoGap === true,
     shiftMm,
     widthMm: Math.min(PRINT_WIDTH_MM - shiftMm, num(l.widthMm, DEFAULT_LAYOUT.widthMm, 25, PRINT_WIDTH_MM)),
   };
@@ -329,8 +332,10 @@ export async function downloadStickerImages(items) {
  * ESC/POS raster bytes (GS v 0) for a list of canvases. After each sticker the paper
  * advances exactly `gapMm` (ESC J, in dots) so every sticker lands on the next label —
  * no extra feed at the end, which used to push half a label out.
+ * With autoGap the printer's gap sensor moves to the start of the next label instead
+ * (GS FF), so a small mismatch in label size can't add up over a long run.
  */
-export function escposForCanvases(canvases, gapMm = 0) {
+export function escposForCanvases(canvases, gapMm = 0, autoGap = false) {
   const bytes = [0x1b, 0x40]; // ESC @ init
   for (const c of canvases) {
     const ctx = c.getContext('2d');
@@ -355,6 +360,10 @@ export function escposForCanvases(canvases, gapMm = 0) {
           bytes.push(b);
         }
       }
+    }
+    if (autoGap) {
+      bytes.push(0x1d, 0x0c); // GS FF — feed to the start of the next label (gap sensor)
+      continue;
     }
     let gap = Math.round(gapMm * DOTS_PER_MM);
     while (gap > 0) { const n = Math.min(255, gap); bytes.push(0x1b, 0x4a, n); gap -= n; } // ESC J n — feed n dots

@@ -66,12 +66,12 @@ export default function StickerPrint() {
   const direct = canPrintDirect && !isAndroid;
   const [sending, setSending] = useState(false);
   const printPc = (items = canvases) => printCanvasesInBrowser(items, layout);
-  const printMobile = (items) => sendToRawBT(escposForCanvases(items, layout.gapMm));
+  const printMobile = (items) => sendToRawBT(escposForCanvases(items, layout.gapMm, layout.autoGap));
   // PC direct: raw printer data straight to the printer's COM/USB port — sharp, no print dialog
   const printPcDirect = async (items = canvases, choosePort = false) => {
     setSending(true);
     try {
-      await printDirect(escposForCanvases(items, layout.gapMm), { choosePort });
+      await printDirect(escposForCanvases(items, layout.gapMm, layout.autoGap), { choosePort });
       toast.success(`Sent ${items.length} sticker${items.length === 1 ? '' : 's'} to the printer`);
     } catch (e) {
       if (e?.name === 'NotFoundError') return; // port picker closed
@@ -80,7 +80,23 @@ export default function StickerPrint() {
       setSending(false);
     }
   };
-  const testPrint = () => (isAndroid ? printMobile(canvases.slice(0, 1)) : direct ? printPcDirect(canvases.slice(0, 1)) : printPc(canvases.slice(0, 1)));
+  const printSome = (items) => (isAndroid ? printMobile(items) : direct ? printPcDirect(items) : printPc(items));
+  const testPrint = () => printSome(canvases.slice(0, 1));
+  // the first sticker 5 times in a row — to see whether a run drifts
+  const CAL_RUN = 5;
+  const testRun = () => printSome(Array.from({ length: CAL_RUN }, () => canvases[0]).filter(Boolean));
+
+  // Calibrate: after N stickers the print had moved X mm. Printed too early (moved up) →
+  // each sticker needs X/N mm more feed; too late (moved down) → X/N mm less.
+  const [cal, setCal] = useState({ count: CAL_RUN, mm: '', dir: 'up' });
+  const calStep = (parseFloat(cal.mm) || 0) / Math.max(1, parseInt(cal.count) || 1);
+  const applyCalibration = () => {
+    if (!(calStep > 0)) return;
+    const newGap = Math.round((layout.gapMm + (cal.dir === 'up' ? calStep : -calStep)) * 10) / 10;
+    setSettings(s => ({ ...s, layout: normalizeLayout({ ...s.layout, gapMm: newGap }) }));
+    setCal(c => ({ ...c, mm: '' }));
+    toast.success(`Gap between labels set to ${normalizeLayout({ ...layout, gapMm: newGap }).gapMm} mm — print a test run to check`);
+  };
   const saveImages = () => downloadStickerImages(rendered.map((r, i) => {
     const s = stickers[i];
     return { canvas: r.canvas, name: `${s.name || 'Sticker'}${s.imei ? `_${String(s.imei).slice(-4)}` : ''}` };
@@ -162,10 +178,50 @@ export default function StickerPrint() {
                 ))}
                 <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setSettings(s => ({ ...s, layout: { ...DEFAULT_LAYOUT } }))}>Reset</button>
                 <button type="button" className="btn btn-outline-primary btn-sm fw-bold" onClick={testPrint}>🧪 Test print 1 sticker</button>
+                <button type="button" className="btn btn-outline-primary btn-sm" onClick={testRun} title="Prints the first sticker 5 times in a row, to check drifting">🧪 Test {CAL_RUN} in a row</button>
               </div>
               <div className="small text-muted mt-2">
                 Cut on the right? Lower <b>Print width</b>. Too close to the left edge? Raise <b>Move right</b>.
-                Each print drifting into the next label? Adjust <b>Gap between labels</b>.
+                Each print drifting into the next label? Adjust <b>Gap between labels</b> — or use the two options below.
+              </div>
+
+              <div className="d-flex flex-wrap gap-3 align-items-start mt-3 pt-2 border-top">
+                {/* Option 1: let the printer find each label */}
+                <div style={{ minWidth: 260, maxWidth: 380 }}>
+                  <div className="form-check form-switch mb-1">
+                    <input className="form-check-input" type="checkbox" id="autoGap" checked={!!layout.autoGap}
+                      onChange={e => setSettings(s => ({ ...s, layout: normalizeLayout({ ...s.layout, autoGap: e.target.checked }) }))} />
+                    <label className="form-check-label small fw-semibold" htmlFor="autoGap">Auto gap (printer finds each label)</label>
+                  </div>
+                  <div className="small text-muted">
+                    The printer's gap sensor moves to the start of the next label after every sticker, so a long run can't drift.
+                    Works with <b>Print (PC direct)</b> and RawBT. Try <b>Test {CAL_RUN} in a row</b>; if the printer skips a whole label or
+                    feeds a lot of paper, it isn't in label mode — switch this off.
+                  </div>
+                </div>
+
+                {/* Option 2: work out the right gap from a test run */}
+                <div style={{ minWidth: 300 }}>
+                  <div className="small fw-semibold mb-1">Calibrate the gap</div>
+                  <div className="d-flex flex-wrap gap-2 align-items-center small">
+                    <span>After</span>
+                    <input type="number" min="1" className="form-control form-control-sm" style={{ width: 60 }}
+                      value={cal.count} onChange={e => setCal(c => ({ ...c, count: e.target.value }))} />
+                    <span>stickers the print had moved</span>
+                    <input type="number" min="0" step="0.5" placeholder="mm" className="form-control form-control-sm" style={{ width: 70 }}
+                      value={cal.mm} onChange={e => setCal(c => ({ ...c, mm: e.target.value }))} />
+                    <span>mm</span>
+                    <select className="form-select form-select-sm" style={{ width: 'auto' }} value={cal.dir} onChange={e => setCal(c => ({ ...c, dir: e.target.value }))}>
+                      <option value="up">up (starts too early)</option>
+                      <option value="down">down (starts too late)</option>
+                    </select>
+                    <button type="button" className="btn btn-success btn-sm fw-bold" disabled={!(calStep > 0) || layout.autoGap} onClick={applyCalibration}>Apply</button>
+                  </div>
+                  <div className="small text-muted mt-1">
+                    Measure on the last sticker of a test run how far its print sits from where it should.
+                    {calStep > 0 && <> Gap will change by <b>{cal.dir === 'up' ? '+' : '−'}{calStep.toFixed(2)} mm</b> per sticker ({layout.gapMm} → {Math.round((layout.gapMm + (cal.dir === 'up' ? calStep : -calStep)) * 10) / 10} mm).</>}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
