@@ -56,6 +56,7 @@ export default function StickerPrices() {
               selling_price: p.selling_price,
               purchase_price: p.purchase_price,
               mrp: suggestedMrp || '',
+              mop: parseFloat(p.selling_price || 0) > 0 ? p.selling_price : '',
               price: '',
             });
           }
@@ -110,6 +111,7 @@ export default function StickerPrices() {
                 <th>RAM / Storage / Color</th>
                 <th>Condition</th>
                 <th style={{ width: 140 }}>MRP ₹</th>
+                <th style={{ width: 140 }}>MOP ₹</th>
                 <th style={{ width: 140 }}>
                   Best Price ₹
                   <div className="fw-normal text-muted" style={{ fontSize: '0.7rem' }}>staff enters before print</div>
@@ -134,6 +136,10 @@ export default function StickerPrices() {
                   <td>
                     <input type="number" min="0" className="form-control form-control-sm"
                       value={r.mrp} onChange={e => updateRow(r.key, 'mrp', e.target.value)} />
+                  </td>
+                  <td>
+                    <input type="number" min="0" className="form-control form-control-sm"
+                      value={r.mop} onChange={e => updateRow(r.key, 'mop', e.target.value)} />
                   </td>
                   <td>
                     <input type="number" min="0" className="form-control form-control-sm fw-bold"

@@ -60,25 +60,6 @@ function wrapLines(ctx, text, maxWidth, maxLines) {
   return lines;
 }
 
-// ~50% grey on a 1-bit printer: snap a box to black/white, then keep only every other
-// dot in a checkerboard so the text prints at about half darkness.
-function halfTone(ctx, x, y, w, h) {
-  x = Math.max(0, Math.floor(x)); y = Math.max(0, Math.floor(y));
-  w = Math.min(ctx.canvas.width - x, Math.ceil(w)); h = Math.min(ctx.canvas.height - y, Math.ceil(h));
-  if (w <= 0 || h <= 0) return;
-  const img = ctx.getImageData(x, y, w, h);
-  const d = img.data;
-  for (let r = 0; r < h; r++) {
-    for (let c = 0; c < w; c++) {
-      const i = (r * w + c) * 4;
-      const dark = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] < 160 && (x + c + y + r) % 2 === 0;
-      d[i] = d[i + 1] = d[i + 2] = dark ? 0 : 255;
-      d[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, x, y);
-}
-
 // Selling price is printed as a shop code: B L A C K W H I T E = 1 2 3 4 5 6 7 8 9 0
 const CODE_LETTERS = ['E', 'B', 'L', 'A', 'C', 'K', 'W', 'H', 'I', 'T'];
 export function priceCode(price) {
@@ -131,7 +112,7 @@ function drawQr(ctx, text, x, areaH, maxSize = 190, top = 0) {
  * [shift, shift + width] so it lands on the label. Layout (owner's design):
  *   top:    date + NEW|USED (left)                       SHOP NAME (right)
  *   middle: model / RAM·storage·colour / IMEI / MRP (centred)   QR (right)
- *   bottom: purchase-price code (left)                   selling-price code (right)
+ *   bottom: MOP + purchase-price code (left)             selling-price code (right)
  * Purchase and selling price are never printed as numbers — only their BLACKWHITE codes.
  */
 export function renderSticker(s, { shopName, layout, date = new Date() }) {
@@ -168,24 +149,30 @@ export function renderSticker(s, { shopName, layout, date = new Date() }) {
   const shopSize = fitFont(ctx, shop, 'bold', TOP, 9, inR - inL - dateW - 10);
   write(shop, inR, pad + (TOP - shopSize), shopSize, 'bold', 'right');
 
-  // ── bottom line: purchase code (left), selling code (right) — plain weight at ~50% grey
+  // ── bottom line: MOP then purchase code (left), selling code (right) — codes solid black, plain weight
   const BOT = 18;
   const botY = H - pad - BOT;
   const buy = priceCode(s.purchase_price);
   const sell = priceCode(s.price);
-  if (buy) {
-    write(buy, inL, botY, BOT, 'normal', 'left');
-    halfTone(ctx, inL - 1, botY - 1, ctx.measureText(buy).width + 2, BOT + 4);
+  const mopVal = parseFloat(s.mop || 0);
+  ctx.font = `normal ${BOT}px ${FONT}`;
+  const sellW = sell ? ctx.measureText(sell).width : 0;
+  const buyW = buy ? ctx.measureText(buy).width : 0;
+  let x = inL;
+  if (mopVal > 0) {
+    const mop = `MOP ₹${mopVal.toLocaleString('en-IN')}`;
+    // whatever room is left beside the two codes
+    const room = inR - inL - sellW - (buy ? buyW + 12 : 0) - 10;
+    const size = fitFont(ctx, mop, 'bold', BOT, 10, room);
+    write(mop, inL, botY + (BOT - size), size, 'bold', 'left');
+    x = inL + ctx.measureText(mop).width + 12;
   }
-  if (sell) {
-    write(sell, inR, botY, BOT, 'normal', 'right');
-    const w = ctx.measureText(sell).width;
-    halfTone(ctx, inR - w - 1, botY - 1, w + 2, BOT + 4);
-  }
+  if (buy) write(buy, x, botY, BOT, 'normal', 'left');
+  if (sell) write(sell, inR, botY, BOT, 'normal', 'right');
 
   // ── middle band between the two lines
   const midTop = pad + TOP + 6;
-  const midBot = (buy || sell) ? botY - 6 : H - pad;
+  const midBot = (buy || sell || mopVal > 0) ? botY - 6 : H - pad;
   const midH = midBot - midTop;
 
   // QR on the right, as big as the band allows (max ~40% of the width)

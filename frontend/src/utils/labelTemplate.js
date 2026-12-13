@@ -91,6 +91,13 @@ export function labelTemplate(s, { shopName, date = new Date() }) {
   let y = top;
   lines.forEach(([t, size, bold], i) => { centred(t, size, bold, y); y += heights[i] + gap; });
 
+  // bottom-left corner: MOP
+  const mop = parseFloat(s.mop || 0);
+  if (mop > 0) {
+    const size = 15;
+    items.push(textItem(`MOP ₹${mop.toLocaleString('en-IN')}`, { x: MARGIN, y: PAGE_H - MARGIN - (size * 1.25) / DOTS, size, bold: true }));
+  }
+
   // bottom-right corner: selling-price code, under the QR area
   const sell = priceCode(s.price);
   if (sell) {
