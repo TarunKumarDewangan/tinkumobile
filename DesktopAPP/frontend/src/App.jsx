@@ -20,6 +20,15 @@ const ProductForm = lazy(() => import('./pages/products/ProductForm'));
 const GenerateStickers = lazy(() => import('./pages/stickers/GenerateStickers'));
 const StickerPrices = lazy(() => import('./pages/stickers/StickerPrices'));
 const StickerPrint = lazy(() => import('./pages/stickers/StickerPrint'));
+const DemoHome = lazy(() => import('./pages/demo/DemoHome'));
+const DemoPurchase = lazy(() => import('./pages/demo/DemoPurchase'));
+const DemoSale = lazy(() => import('./pages/demo/DemoSale'));
+const DemoStock = lazy(() => import('./pages/demo/DemoStock'));
+const DemoBooks = lazy(() => import('./pages/demo/DemoBooks'));
+const DemoPurchases = lazy(() => import('./pages/demo/DemoLists').then(m => ({ default: m.DemoPurchases })));
+const DemoPurchaseView = lazy(() => import('./pages/demo/DemoLists').then(m => ({ default: m.DemoPurchaseView })));
+const DemoSales = lazy(() => import('./pages/demo/DemoLists').then(m => ({ default: m.DemoSales })));
+const DemoSaleView = lazy(() => import('./pages/demo/DemoLists').then(m => ({ default: m.DemoSaleView })));
 const Purchases = lazy(() => import('./pages/purchases/Purchases'));
 const PurchaseForm = lazy(() => import('./pages/purchases/PurchaseForm'));
 const MasterPurchaseForm = lazy(() => import('./pages/purchases/MasterPurchaseForm'));
@@ -155,6 +164,16 @@ function AppRoutes() {
           <Route path="stickers/generate" element={<GenerateStickers />} />
           <Route path="stickers/prices" element={<StickerPrices />} />
           <Route path="stickers/print" element={<StickerPrint />} />
+          {/* Demo Lab — sandbox screens on demo_* tables only */}
+          <Route path="demo" element={<DemoHome />} />
+          <Route path="demo/purchase" element={<DemoPurchase />} />
+          <Route path="demo/purchases" element={<DemoPurchases />} />
+          <Route path="demo/purchases/:id" element={<DemoPurchaseView />} />
+          <Route path="demo/sale" element={<DemoSale />} />
+          <Route path="demo/sales" element={<DemoSales />} />
+          <Route path="demo/sales/:id" element={<DemoSaleView />} />
+          <Route path="demo/stock" element={<DemoStock />} />
+          <Route path="demo/books" element={<DemoBooks />} />
           <Route path="purchases" element={<Purchases />} />
           <Route path="purchases/new" element={<PurchaseForm />} />
           <Route path="purchases/new-master" element={<MasterPurchaseForm />} />
