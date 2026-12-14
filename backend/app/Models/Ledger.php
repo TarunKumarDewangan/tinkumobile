@@ -44,8 +44,10 @@ class Ledger extends Model
             $sale = $sales[$l->voucher_id . ':' . $l->entity_id] ?? null;
             if (!$sale) return false;
             $amount = (float) $l->credit - (float) $l->debit;
-            $sale->debit = round((float) $sale->debit - $amount, 2);
-            $sale->particulars = $sale->particulars . ' · Cash discount ₹' . number_format($amount, 0);
+            $gross = (float) $sale->debit;
+            $sale->debit = round($gross - $amount, 2);
+            $sale->particulars = $sale->particulars . ' · Bill ₹' . number_format($gross, 0)
+                . ' − Cash discount ₹' . number_format($amount, 0);
             return true;
         })->values();
     }

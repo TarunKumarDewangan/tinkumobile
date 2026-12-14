@@ -75,7 +75,7 @@ class SaleCashDiscountTest extends TestCase
         $entries = collect($this->actingAs($this->owner)->getJson("/api/ledgers/statement/{$this->entity->id}")->assertOk()->json('entries'));
         $this->assertCount(1, $entries);
         $this->assertEquals(34999, $entries[0]['debit']);
-        $this->assertStringContainsString('Cash discount ₹4,000', $entries[0]['particulars']);
+        $this->assertStringContainsString('Bill ₹38,999 − Cash discount ₹4,000', $entries[0]['particulars']);
         $this->assertEqualsWithDelta(34999, $this->closing(), 0.01);
 
         $day = collect($this->actingAs($this->owner)->getJson('/api/ledgers/daybook?' . http_build_query([
