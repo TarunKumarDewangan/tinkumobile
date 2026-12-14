@@ -50,6 +50,7 @@ class LedgerController extends Controller
             ->keyBy('id');
 
         $docModes = $this->documentPaymentModes($ledgers);
+        $ledgers = $this->groupDaybookByDocument($ledgers);
 
         foreach ($ledgers as $ledger) {
             $this->labelExchangeRow($ledger, $dayTransactions[$ledger->voucher_id] ?? null);
@@ -81,6 +82,65 @@ class LedgerController extends Controller
             'entries' => $ledgers,
             'totals' => $totals
         ]);
+    }
+
+    /**
+     * Daybook order: within each day (newest day first), every row that
+     * belongs to one document — a sale / purchase bill, repair or recharge,
+     * its payments, a finance company's payment, the bank's copy of a
+     * payment — sits together: the bill first, then its payments in the
+     * order they came. The group with the newest entry is on top. Rows tied
+     * to no document stand alone in that same newest-first order. A payment
+     * on a later day for an older bill stays on its own day.
+     * Each row gets group_key, group_start and group_size for the page.
+     */
+    private function groupDaybookByDocument($ledgers)
+    {
+        $txIds = $ledgers->whereIn('voucher_type', ['RECEIPT', 'PAYMENT'])->pluck('voucher_id')->unique()->filter();
+        $txs = \App\Models\Transaction::withTrashed()->whereIn('id', $txIds)
+            ->get(['id', 'entity_type', 'entity_id', 'mirror_of_transaction_id'])->keyBy('id');
+        $originals = \App\Models\Transaction::withTrashed()
+            ->whereIn('id', $txs->pluck('mirror_of_transaction_id')->filter()->unique())
+            ->get(['id', 'entity_type', 'entity_id'])->keyBy('id');
+
+        $docTypes = [
+            'SALE' => \App\Models\SaleInvoice::class, 'PURCHASE' => \App\Models\PurchaseInvoice::class,
+            'REPAIR' => \App\Models\RepairRequest::class, 'RECHARGE_SALE' => \App\Models\RechargeSale::class,
+            'RECHARGE_PURCHASE' => \App\Models\RechargePurchase::class,
+        ];
+        $txDocs = [
+            'App\\Models\\SaleInvoice' => \App\Models\SaleInvoice::class, 'sale' => \App\Models\SaleInvoice::class,
+            'App\\Models\\PurchaseInvoice' => \App\Models\PurchaseInvoice::class, 'purchase' => \App\Models\PurchaseInvoice::class,
+            'App\\Models\\RepairRequest' => \App\Models\RepairRequest::class, 'repair' => \App\Models\RepairRequest::class,
+            'App\\Models\\RechargeSale' => \App\Models\RechargeSale::class,
+            'App\\Models\\RechargePurchase' => \App\Models\RechargePurchase::class,
+        ];
+
+        $keyOf = function ($l) use ($txs, $originals, $docTypes, $txDocs) {
+            if (isset($docTypes[$l->voucher_type])) return $docTypes[$l->voucher_type] . ':' . $l->voucher_id;
+            $tx = $txs[$l->voucher_id] ?? null;
+            if ($tx && $tx->mirror_of_transaction_id && isset($originals[$tx->mirror_of_transaction_id])) {
+                $tx = $originals[$tx->mirror_of_transaction_id];
+            }
+            if ($tx && isset($txDocs[$tx->entity_type]) && $tx->entity_id) return $txDocs[$tx->entity_type] . ':' . $tx->entity_id;
+            return 'row:' . $l->id;
+        };
+
+        $out = collect();
+        foreach ($ledgers->groupBy(fn($l) => $l->date?->format('Y-m-d'))->sortKeysDesc() as $dayRows) {
+            $groups = $dayRows->groupBy($keyOf)
+                ->sortByDesc(fn($g) => $g->max('id'));
+            foreach ($groups as $key => $g) {
+                $g = $g->sortBy(fn($l) => [isset($docTypes[$l->voucher_type]) ? 0 : 1, $l->id])->values();
+                foreach ($g as $i => $l) {
+                    $l->group_key = $key;
+                    $l->group_start = $i === 0;
+                    $l->group_size = $g->count();
+                    $out->push($l);
+                }
+            }
+        }
+        return $out->values();
     }
 
     /**

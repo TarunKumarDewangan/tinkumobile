@@ -164,9 +164,20 @@ export default function Daybook() {
                             <tr><td colSpan="8" className="text-center py-5 border-0"><div className="spinner-border text-secondary" /></td></tr>
                         ) : filteredEntries.length === 0 ? (
                             <tr><td colSpan="8" className="text-center py-5 text-muted border-0"><i className="bi bi-journal-x display-6 d-block mb-3 opacity-25"></i> No entries found matching the filter.</td></tr>
-                        ) : filteredEntries.map(entry => (
-                            <tr key={entry.id} className="tally-row">
-                                <td className="ps-3 text-muted small">{new Date(entry.date).toLocaleDateString('en-GB')}</td>
+                        ) : filteredEntries.map((entry, idx) => {
+                            // Rows of one bill (bill + its payments) come together: a
+                            // firmer line above each group, a side stripe when it has several rows.
+                            const prev = filteredEntries[idx - 1];
+                            const startsGroup = !prev || prev.group_key !== entry.group_key;
+                            const inGroup = !!entry.group_key && (
+                                (prev && prev.group_key === entry.group_key) ||
+                                (filteredEntries[idx + 1] && filteredEntries[idx + 1].group_key === entry.group_key));
+                            return (
+                            <tr key={entry.id} className="tally-row" style={{
+                                borderTop: startsGroup && idx > 0 ? '2px solid #cbd5e1' : undefined,
+                                background: inGroup && !startsGroup ? '#f8fafc' : undefined,
+                            }}>
+                                <td className="ps-3 text-muted small" style={{ boxShadow: inGroup ? 'inset 3px 0 0 #818cf8' : undefined }}>{new Date(entry.date).toLocaleDateString('en-GB')}</td>
                                 <td>
                                     <Link to={`/accounts/entity-ledger?id=${entry.entity.id}&name=${encodeURIComponent(entry.entity.name)}`}>
                                         {entry.entity.name}
@@ -209,7 +220,8 @@ export default function Daybook() {
                                         : <span className="text-muted opacity-25">—</span>}
                                 </td>
                             </tr>
-                        ))}
+                            );
+                        })}
                     </tbody>
                     {!loading && filteredEntries.length > 0 && (
                         <tfoot>
