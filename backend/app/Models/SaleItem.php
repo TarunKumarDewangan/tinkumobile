@@ -38,6 +38,22 @@ class SaleItem extends Model
         return round($price * (1 - $gst / $taxedTotal), 2);
     }
 
+    /**
+     * This line's share (per unit) of the bill's discounts — the extra
+     * discount and the cash discount, shown on the receipt or not — split by
+     * line value. The shop gives it up in full, so profit drops by all of it.
+     */
+    public function discountPerUnit(): float
+    {
+        $inv = $this->invoice;
+        if (!$inv) return 0.0;
+        $discount = (float) $inv->discount + (float) $inv->cash_discount;
+        if ($discount <= 0) return 0.0;
+        $total = $inv->items->sum(fn($i) => (float) $i->quantity * (float) $i->unit_price);
+        if ($total <= 0) return 0.0;
+        return round($discount * (float) $this->unit_price / $total, 2);
+    }
+
     protected static function boot()
     {
         parent::boot();

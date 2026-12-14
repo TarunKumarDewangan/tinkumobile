@@ -249,6 +249,9 @@ export default function DailyStockLedger() {
                                                 {s.sale_price_ex_gst != null && Number(s.sale_price_ex_gst) !== Number(s.sale_price) && (
                                                   <div className="text-muted fw-semibold" style={{ fontSize: '.72rem' }} title="Sale price without the GST on the bill — profit is worked out from this">{roundRupee(s.sale_price_ex_gst)} ex-GST</div>
                                                 )}
+                                                {Number(s.discount) > 0 && (
+                                                  <div className="fw-semibold" style={{ fontSize: '.72rem', color: '#b45309' }} title="Bill discount on this phone — taken off the profit">−{roundRupee(s.discount)} discount</div>
+                                                )}
                                               </td>
                                               <td className={`text-end fw-bold ${s.profit == null ? 'text-muted' : (s.profit >= 0 ? 'text-success' : 'text-danger')}`} title={s.profit == null ? 'Purchase price not recorded for this product' : ''}>
                                                 {s.profit == null ? '—' : fmtRs(s.profit)}

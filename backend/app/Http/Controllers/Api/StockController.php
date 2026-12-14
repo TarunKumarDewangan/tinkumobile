@@ -416,7 +416,7 @@ class StockController extends Controller
             $saleCostIncl  = $sales->sum(fn($i) => ($i->product?->purchase_price ?? 0) > 0 ? $i->quantity * $inclCostFor($i->product) : 0);
             // Profit compares like with like: sale price without GST − purchase price
             // without GST (the GST collected on the sale isn't the shop's money).
-            $profitableRevenue = $sales->sum(fn($i) => ($i->product?->purchase_price ?? 0) > 0 ? $i->quantity * $i->priceExGst() : 0);
+            $profitableRevenue = $sales->sum(fn($i) => ($i->product?->purchase_price ?? 0) > 0 ? $i->quantity * ($i->priceExGst() - $i->discountPerUnit()) : 0);
 
             $days[] = [
                 'date'           => $dateStr,
@@ -450,7 +450,8 @@ class StockController extends Controller
                         'sale_price_ex_gst' => $i->priceExGst(),
                         'purchase_price' => $i->product?->purchase_price,
                         'purchase_price_incl_gst' => $purchasePrice > 0 ? $inclCostFor($i->product) : null,
-                        'profit'         => $purchasePrice > 0 ? round($i->quantity * ($i->priceExGst() - $purchasePrice), 2) : null,
+                        'discount'       => round($i->quantity * $i->discountPerUnit(), 2),
+                        'profit'         => $purchasePrice > 0 ? round($i->quantity * ($i->priceExGst() - $i->discountPerUnit() - $purchasePrice), 2) : null,
                         'customer_name'  => $i->invoice?->customer?->name ?? 'Walk-in',
                         'invoice_no'     => $i->invoice?->invoice_no,
                     ];

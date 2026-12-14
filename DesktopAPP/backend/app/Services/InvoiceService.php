@@ -128,10 +128,10 @@ class InvoiceService
             $totalAmount = $inclusiveTotal;
         }
 
-        $rawGrandTotal = $totalAmount + $cgstAmount + $sgstAmount - $discount;
-        if ($isCashDiscOnBill) {
-            $rawGrandTotal -= $cashDiscount;
-        }
+        // The customer owes the price less every discount. A cash discount
+        // left off the receipt (is_cash_discount_on_bill = false) is still a
+        // discount — only the printed receipt adds it back.
+        $rawGrandTotal = $totalAmount + $cgstAmount + $sgstAmount - $discount - $cashDiscount;
 
         return [
             'cgst_rate'       => $cgstRate,

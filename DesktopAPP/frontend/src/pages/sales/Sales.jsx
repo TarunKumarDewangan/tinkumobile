@@ -332,7 +332,7 @@ export default function Sales() {
 
                     {/* 4. Grand Total (full bill amount, before discount) */}
                     <td className="text-end fw-bold" style={{ whiteSpace: 'nowrap' }}>
-                      ₹{(parseFloat(inv.grand_total) + parseFloat(inv.discount || 0) + (inv.is_cash_discount_on_bill ? parseFloat(inv.cash_discount || 0) : 0)).toLocaleString('en-IN')}
+                      ₹{(parseFloat(inv.grand_total) + parseFloat(inv.discount || 0) + parseFloat(inv.cash_discount || 0)).toLocaleString('en-IN')}
                     </td>
 
                     {/* 5. Discount */}

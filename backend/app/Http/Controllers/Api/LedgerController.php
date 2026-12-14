@@ -28,6 +28,7 @@ class LedgerController extends Controller
             ->orderBy('date', 'desc')
             ->orderBy('id', 'desc')
             ->get();
+        $ledgers = Ledger::foldSaleDiscounts($ledgers);
 
         $totals = [
             'debit' => $ledgers->sum('debit'),
@@ -244,6 +245,7 @@ class LedgerController extends Controller
             ->orderBy('debit', 'desc')
             ->orderBy('id', 'asc')
             ->get();
+        $ledgers = Ledger::foldSaleDiscounts($ledgers);
 
         // Preload associated sale invoices, purchase invoices, and transactions to determine mobile category relevance
         $saleInvoiceIds = [];
@@ -557,7 +559,7 @@ class LedgerController extends Controller
 
         // Bulk load all ledgers for the fetched entities to avoid N+1 query issues
         $entityIds = $entities->pluck('id');
-        $ledgers = Ledger::whereIn('entity_id', $entityIds)->get();
+        $ledgers = Ledger::foldSaleDiscounts(Ledger::whereIn('entity_id', $entityIds)->get());
         
         // Find transactions linked to RECEIPTS or PAYMENTS to check their target model type
         $transactionIds = $ledgers->whereIn('voucher_type', ['RECEIPT', 'PAYMENT'])->pluck('voucher_id')->unique();

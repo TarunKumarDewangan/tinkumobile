@@ -86,8 +86,25 @@ class ReportController extends Controller
             ];
         });
 
+        // Totals per day / month / year, newest first.
+        $groupBy = in_array($request->group_by, ['day', 'month', 'year'], true) ? $request->group_by : 'day';
+        $keyLen  = ['day' => 10, 'month' => 7, 'year' => 4][$groupBy];
+        $periods = $rows->groupBy(fn($r) => substr((string) \Illuminate\Support\Carbon::parse($r['sale_date'])->toDateString(), 0, $keyLen))
+            ->map(fn($g, $period) => [
+                'period'        => $period,
+                'count'         => $g->count(),
+                'discount'      => round($g->sum('discount'), 2),
+                'cash_shown'    => round($g->where('hidden', false)->sum('cash_discount'), 2),
+                'cash_hidden'   => round($g->where('hidden', true)->sum('cash_discount'), 2),
+                'total'         => round($g->sum('discount') + $g->sum('cash_discount'), 2),
+            ])
+            ->sortKeysDesc()
+            ->values();
+
         return response()->json([
             'rows' => $rows,
+            'group_by' => $groupBy,
+            'periods'  => $periods,
             'totals' => [
                 'discount'        => round($rows->sum('discount'), 2),
                 'cash_discount'   => round($rows->sum('cash_discount'), 2),
@@ -115,8 +132,7 @@ class ReportController extends Controller
                 ($item->quantity ?? 0) * (($item->product->purchase_price ?? 0))
             );
 
-            $discountGiven = (float)($inv->discount ?? 0)
-                + ($inv->is_cash_discount_on_bill ? (float)($inv->cash_discount ?? 0) : 0);
+            $discountGiven = (float)($inv->discount ?? 0) + (float)($inv->cash_discount ?? 0);
 
             $revenueExclTax = (float)$inv->total_amount;
             $profit      = $revenueExclTax - $discountGiven - $totalItemCost;

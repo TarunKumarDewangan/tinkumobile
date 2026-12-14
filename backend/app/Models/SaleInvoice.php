@@ -63,17 +63,36 @@ class SaleInvoice extends Model
 
         $entries = [];
 
-        // 1. Credit Sale = Debit the Customer for Grand Total (they owe us the full amount initially)
+        // 1. Credit Sale = Debit the Customer for the bill before its cash
+        // discount (grand_total is what they actually owe, after it)...
+        $cashDiscount = round((float) $this->cash_discount, 2);
         $entries[] = [
             'entity_id'    => $entity->id,
             'date'         => $this->sale_date,
             'voucher_type' => 'SALE',
             'particulars'  => 'Sale Invoice: #' . $this->invoice_no,
-            'debit'        => $this->grand_total,
+            'debit'        => round((float) $this->grand_total + max(0, $cashDiscount), 2),
             'credit'       => 0,
             'user_id'      => $this->user_id,
             'shop_id'      => $this->shop_id,
         ];
+
+        // ...and credit the cash discount as its own row, whether or not the
+        // receipt shows it. Ledger views fold it back into the sale row
+        // (Ledger::foldSaleDiscounts), so it reads as one line per bill.
+        if ($cashDiscount > 0) {
+            $entries[] = [
+                'entity_id'    => $entity->id,
+                'date'         => $this->sale_date,
+                'voucher_type' => 'SALE_DISCOUNT',
+                'particulars'  => 'Cash discount for Invoice #' . $this->invoice_no
+                    . ($this->is_cash_discount_on_bill ? '' : ' (not on receipt)'),
+                'debit'        => 0,
+                'credit'       => $cashDiscount,
+                'user_id'      => $this->user_id,
+                'shop_id'      => $this->shop_id,
+            ];
+        }
 
         // If there is a finance portion, adjust the customer and finance company accounts
         if ($this->finance_amount > 0 && $this->financer_id) {

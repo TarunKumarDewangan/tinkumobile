@@ -95,7 +95,7 @@ trait PostsToLedger
             case \App\Models\Transaction::class:
                 return ['RECEIPT', 'PAYMENT'];
             case \App\Models\SaleInvoice::class:
-                return ['SALE', 'SALE_FINANCE', 'FINANCE_PENDING'];
+                return ['SALE', 'SALE_DISCOUNT', 'SALE_FINANCE', 'FINANCE_PENDING'];
             case \App\Models\PurchaseInvoice::class:
                 return ['PURCHASE'];
             case \App\Models\RepairRequest::class:

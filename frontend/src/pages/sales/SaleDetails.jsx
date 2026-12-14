@@ -148,9 +148,12 @@ export default function SaleDetails() {
   // grand_total is already POST-discount — the raw pre-discount price is
   // grand_total + discount, which is what "Total Bill" should show (the
   // sticker/quoted price), not the same figure as the discounted amount.
-  const totalDiscount = parseFloat(invoice.discount || 0) +
-    (invoice.is_cash_discount_on_bill ? parseFloat(invoice.cash_discount || 0) : 0);
+  const totalDiscount = parseFloat(invoice.discount || 0) + parseFloat(invoice.cash_discount || 0);
   const totalBillBeforeDiscount = parseFloat(invoice.grand_total) + totalDiscount;
+  // A cash discount kept off the receipt: grand_total is what the customer
+  // owes, but the printed bill shows the price before that discount.
+  const hiddenCashDiscount = !invoice.is_cash_discount_on_bill ? parseFloat(invoice.cash_discount || 0) : 0;
+  const receiptTotal = parseFloat(invoice.grand_total) + hiddenCashDiscount;
   const isOldMobileSale = invoice?.items?.some(
       item => item.product?.category?.slug === 'mobile-old' || item.product?.category?.slug === 'MOBILE-OLD'
   );
@@ -302,7 +305,7 @@ export default function SaleDetails() {
                                   )}
                                   <div className="d-flex justify-content-between py-2 border-top border-bottom border-dark mb-3 bg-light px-2 rounded-1">
                                       <span className="h5 mb-0 fw-black">GRAND TOTAL:</span>
-                                      <span className="h5 mb-0 fw-black text-primary">₹{parseFloat(invoice.grand_total).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                                      <span className="h5 mb-0 fw-black text-primary">₹{receiptTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                                   </div>
                                   
                                   {/* Payment Breakdown */}
@@ -507,13 +510,13 @@ export default function SaleDetails() {
                                       <tr className="h5 fw-black text-uppercase bg-light border-dark">
                                           <td className="text-start ps-2 py-2">Invoice Amount</td>
                                           <td colSpan="3" className="text-center align-middle">:</td>
-                                          <td className="text-end pe-2 py-2 text-primary">₹{parseFloat(invoice.grand_total).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                                          <td className="text-end pe-2 py-2 text-primary">₹{receiptTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
                                       </tr>
                                   </tfoot>
                               </table>
                           </div>
                           <div className="mt-2 text-uppercase fw-bold text-muted" style={{ fontSize: '0.6rem' }}>
-                              Amount in words: <span className="text-dark">Rs. {NumberToWords(Math.round(invoice.grand_total))} Only</span>
+                              Amount in words: <span className="text-dark">Rs. {NumberToWords(Math.round(receiptTotal))} Only</span>
                           </div>
                       </div>
                   )}
@@ -641,7 +644,7 @@ export default function SaleDetails() {
                              {totalDiscount > 0 && (
                                <>
                                  <div className="d-flex justify-content-between p-2 rounded" style={{ background: '#fffbeb', border: '1px solid #fde68a' }}>
-                                   <span className="small fw-bold" style={{ color: '#92400e' }}>🏷️ DISCOUNT GIVEN:</span>
+                                   <span className="small fw-bold" style={{ color: '#92400e' }}>🏷️ DISCOUNT GIVEN{hiddenCashDiscount > 0 ? ' (incl. ₹' + hiddenCashDiscount.toLocaleString('en-IN') + ' not on receipt)' : ''}:</span>
                                    <span className="fw-bold" style={{ color: '#b45309' }}>- ₹{totalDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                                  </div>
                                  <div className="d-flex justify-content-between p-2 bg-light rounded border-top">

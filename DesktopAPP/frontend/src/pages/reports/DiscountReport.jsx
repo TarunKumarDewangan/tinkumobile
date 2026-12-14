@@ -8,13 +8,25 @@ export default function DiscountReport() {
   const [rows, setRows]       = useState([]);
   const [totals, setTotals]   = useState({ discount: 0, cash_discount: 0, hidden_discount: 0, count: 0 });
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState({ from: '', to: '', hidden_only: false });
+  const [periods, setPeriods] = useState([]);
+  const [filters, setFilters] = useState({ from: '', to: '', hidden_only: false, group_by: 'day' });
 
-  const load = () => {
+  const load = (f = filters) => {
     setLoading(true);
-    api.get('/reports/discounts', { params: filters })
-      .then(r => { setRows(r.data.rows); setTotals(r.data.totals); })
+    api.get('/reports/discounts', { params: f })
+      .then(r => { setRows(r.data.rows); setTotals(r.data.totals); setPeriods(r.data.periods || []); })
       .finally(() => setLoading(false));
+  };
+
+  const setGroupBy = (g) => { const f = { ...filters, group_by: g }; setFilters(f); load(f); };
+
+  const periodLabel = (p) => {
+    if (filters.group_by === 'year') return p;
+    if (filters.group_by === 'month') {
+      const [y, m] = p.split('-');
+      return new Date(Number(y), Number(m) - 1, 1).toLocaleString('en-IN', { month: 'short', year: 'numeric' });
+    }
+    return formatDate(p);
   };
 
   useEffect(() => { load(); }, []);
@@ -57,8 +69,8 @@ export default function DiscountReport() {
             </div>
           </div>
           <div className="col-auto d-flex gap-2">
-            <button className="btn btn-sm btn-primary fw-bold px-3" onClick={load}>Apply</button>
-            <button className="btn btn-sm btn-outline-secondary fw-bold" onClick={() => { setFilters({from:'',to:'',hidden_only:false}); load(); }}>Reset</button>
+            <button className="btn btn-sm btn-primary fw-bold px-3" onClick={() => load()}>Apply</button>
+            <button className="btn btn-sm btn-outline-secondary fw-bold" onClick={() => { const f = { from: '', to: '', hidden_only: false, group_by: filters.group_by }; setFilters(f); load(f); }}>Reset</button>
           </div>
         </div>
       </div>
@@ -80,6 +92,50 @@ export default function DiscountReport() {
             </div>
           </div>
         ))}
+      </div>
+
+      {/* Day / Month / Year totals */}
+      <div className="card shadow-sm border-0 bg-white rounded-3 overflow-hidden mb-3">
+        <div className="d-flex justify-content-between align-items-center px-3 py-2 border-bottom">
+          <span className="fw-bold small text-uppercase text-muted">Discount totals</span>
+          <div className="btn-group btn-group-sm">
+            {[['day', 'Day'], ['month', 'Month'], ['year', 'Year']].map(([g, label]) => (
+              <button key={g} type="button"
+                className={`btn fw-bold ${filters.group_by === g ? 'btn-primary' : 'btn-outline-primary'}`}
+                onClick={() => setGroupBy(g)}>{label}</button>
+            ))}
+          </div>
+        </div>
+        {!loading && (
+          <div className="table-responsive">
+            <table className="table table-sm mb-0 align-middle" style={{ fontSize: '0.82rem', fontVariantNumeric: 'tabular-nums' }}>
+              <thead className="bg-light fw-bold text-uppercase">
+                <tr>
+                  <th className="ps-3">{filters.group_by === 'day' ? 'Date' : filters.group_by === 'month' ? 'Month' : 'Year'}</th>
+                  <th className="text-end">Bills</th>
+                  <th className="text-end">Extra Discount</th>
+                  <th className="text-end">Cash (on receipt)</th>
+                  <th className="text-end">Cash (not on receipt)</th>
+                  <th className="text-end pe-3">Total Discount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {periods.length === 0 ? (
+                  <tr><td colSpan="6" className="text-center text-muted py-3">No discounts in this period</td></tr>
+                ) : periods.map(p => (
+                  <tr key={p.period}>
+                    <td className="ps-3 fw-bold">{periodLabel(p.period)}</td>
+                    <td className="text-end">{p.count}</td>
+                    <td className="text-end">₹{fmt(p.discount)}</td>
+                    <td className="text-end text-success">₹{fmt(p.cash_shown)}</td>
+                    <td className="text-end text-danger">₹{fmt(p.cash_hidden)}</td>
+                    <td className="text-end pe-3 fw-bold">₹{fmt(p.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Table */}

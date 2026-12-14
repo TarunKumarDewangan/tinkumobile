@@ -653,7 +653,7 @@ export default function SaleForm() {
   const sgstAmount = isManualGst ? (parseFloat(form.sgst_amount) || 0) : autoSgstAmount;
   subtotal = Math.round((totalInclusive - cgstAmount - sgstAmount) * 100) / 100;
 
-  const rawTotal = subtotal + cgstAmount + sgstAmount - (parseFloat(form.discount) || 0) - (form.is_cash_discount_on_bill ? (parseFloat(form.cash_discount) || 0) : 0);
+  const rawTotal = subtotal + cgstAmount + sgstAmount - (parseFloat(form.discount) || 0) - (parseFloat(form.cash_discount) || 0);
   
   // Rounding Logic
   useEffect(() => {
@@ -752,7 +752,7 @@ export default function SaleForm() {
     const itemGstRate = item.apply_gst !== false ? (form.calculate_gst ? (parseFloat(form.cgst_rate || 0) + parseFloat(form.sgst_rate || 0)) : 0) : 0;
     const rateExcl = item.unit_price / (1 + (itemGstRate / 100));
     return s + ((rateExcl - item.base_price) * item.quantity || 0);
-  }, 0) - (parseFloat(form.discount) || 0) - (form.is_cash_discount_on_bill ? (parseFloat(form.cash_discount) || 0) : 0);
+  }, 0) - (parseFloat(form.discount) || 0) - (parseFloat(form.cash_discount) || 0);
   const profitColor = totalProfit > 0 ? 'text-success' : 'text-danger';
 
   const handleRoundClick = (type) => {
@@ -1535,7 +1535,7 @@ export default function SaleForm() {
                                                 style={{margin:0, cursor:'pointer'}}
                                                 checked={form.is_cash_discount_on_bill}
                                                 onChange={e => setForm({...form, is_cash_discount_on_bill: e.target.checked})} />
-                                            {form.is_cash_discount_on_bill ? '✅ DEDUCTED FROM BILL' : '🙈 HIDDEN — BILL SHOWS FULL PRICE'}
+                                            {form.is_cash_discount_on_bill ? '✅ SHOW ON RECEIPT' : '🙈 NOT ON RECEIPT — receipt shows full price'}
                                         </label>
                                     </td>
                                     <td style={{padding:'6px 10px', textAlign:'right'}}>
@@ -1595,6 +1595,11 @@ export default function SaleForm() {
                             <span style={{fontWeight:900, fontSize:'.9rem', color:'rgba(255,255,255,.85)', letterSpacing:.5}}>GRAND TOTAL</span>
                             <span style={{fontWeight:900, fontSize:'1.5rem', color:'#fff'}}>₹{grandTotal.toLocaleString('en-IN', {minimumFractionDigits:2})}</span>
                         </div>
+                        {!form.is_cash_discount_on_bill && (parseFloat(form.cash_discount) || 0) > 0 && (
+                            <div style={{fontSize:'.66rem', color:'#fde68a', fontWeight:700, textAlign:'right'}}>
+                                Receipt will print ₹{(grandTotal + (parseFloat(form.cash_discount) || 0)).toLocaleString('en-IN', {minimumFractionDigits:2})} (cash discount not shown)
+                            </div>
+                        )}
                         <div className="d-flex justify-content-between mt-1" style={{borderTop:'1px solid rgba(255,255,255,.2)', paddingTop:6}}>
                             <span style={{fontSize:'.62rem', color:'rgba(255,255,255,.6)', fontWeight:700}}>EST. PROFIT</span>
                             <span style={{fontSize:'.72rem', fontWeight:800, color: totalProfit >= 0 ? '#86efac' : '#fca5a5'}}>₹{totalProfit.toLocaleString('en-IN', {minimumFractionDigits:2})}</span>
