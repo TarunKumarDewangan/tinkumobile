@@ -51,7 +51,7 @@ class DemoLabController extends Controller
         $this->guard($request);
         return response()->json([
             'categories' => self::CATEGORIES,
-            'payment_modes' => self::PAYMENT_MODES,
+            'payment_modes' => $this->paymentModes(),
             'accessory_types' => [
                 'Tempered Glass', 'Back Cover', 'Charger', 'Data Cable', 'Earphones', 'Neckband', 'TWS Buds',
                 'Headphones', 'Bluetooth Speaker', 'Power Bank', 'Smart Watch', 'Memory Card', 'Pen Drive',
@@ -67,19 +67,119 @@ class DemoLabController extends Controller
         ]);
     }
 
+    /** CASH / UPI / CARD / BANK plus the shop's real bank and counter accounts (names only, read-only). */
+    private function paymentModes(): array
+    {
+        $real = DB::table('entities')->whereNull('deleted_at')->whereIn('type', ['BANK', 'CASH COUNTER'])
+            ->orderBy('name')->pluck('name')->map(fn($n) => strtoupper(trim($n)))->filter()->all();
+        $base = array_values(array_diff(self::PAYMENT_MODES, ['PAYABLE']));
+        return array_values(array_unique(array_merge($base, $real, ['PAYABLE'])));
+    }
+
+    // Real categories a demo category reads its suggestions from.
+    private const REAL_CATEGORY = [
+        'mobile_new' => ['mobile-new'], 'mobile_old' => ['mobile-old'],
+        'laptop_new' => ['laptop', 'tablet'], 'laptop_old' => ['laptop', 'tablet'], 'accessory' => ['accessory'],
+    ];
+
+    /**
+     * Real suppliers / customers matching the text — read only. Ones already
+     * copied into the demo are left out (the demo copy is listed instead).
+     */
+    private function realParties(string $s, ?string $kind)
+    {
+        $types = $kind === 'CUSTOMER'
+            ? ['CUSTOMER', 'SHOP_CUSTOMER', 'SHOP', 'OTHER']
+            : ($kind === 'SUPPLIER' ? ['SUPPLIER', 'DISTRIBUTOR', 'SHOP', 'SHOP_CUSTOMER', 'OTHER'] : null);
+        $copied = DB::table('demo_parties')->whereNotNull('real_entity_id')->pluck('real_entity_id');
+        $demoNames = DB::table('demo_parties')->pluck('name');
+        return DB::table('entities')->whereNull('deleted_at')
+            ->whereNotIn(DB::raw('UPPER(TRIM(name))'), $demoNames)
+            ->whereNotIn('type', ['BANK', 'CASH COUNTER', 'STAFF'])
+            ->when($types, fn($q) => $q->whereIn('type', $types))
+            ->whereNotIn('id', $copied)
+            ->where(fn($w) => $w->where('name', 'like', "%{$s}%")->orWhere('phone', 'like', "%{$s}%"))
+            ->orderBy('name')->limit(15)
+            ->get(['id', 'name', 'type', 'phone', 'address', 'gst_number'])
+            ->map(fn($e) => (object) [
+                'id' => null, 'real_id' => $e->id, 'source' => 'real', 'kind' => $e->type,
+                'name' => strtoupper(trim($e->name)), 'phone' => $e->phone, 'address' => $e->address,
+                'gstin' => $e->gst_number, 'id_proof' => null, 'balance' => 0,
+            ]);
+    }
+
     public function parties(Request $request)
     {
         $this->guard($request);
         $q = DB::table('demo_parties as p')
             ->leftJoin('demo_ledger as l', 'l.party_id', '=', 'p.id')
             ->select('p.*', DB::raw('COALESCE(SUM(l.debit),0) - COALESCE(SUM(l.credit),0) as balance'))
-            ->groupBy('p.id', 'p.kind', 'p.name', 'p.phone', 'p.address', 'p.gstin', 'p.id_proof', 'p.created_at', 'p.updated_at')
+            ->groupBy('p.id', 'p.kind', 'p.real_entity_id', 'p.name', 'p.phone', 'p.address', 'p.gstin', 'p.id_proof', 'p.created_at', 'p.updated_at')
             ->orderBy('p.name');
         if ($request->kind) $q->where('p.kind', $request->kind);
         if ($s = trim((string) $request->q)) {
             $q->where(fn($w) => $w->where('p.name', 'like', "%{$s}%")->orWhere('p.phone', 'like', "%{$s}%"));
         }
-        return response()->json($q->limit(50)->get());
+        $demo = $q->limit(50)->get()->map(function ($p) { $p->source = 'demo'; return $p; });
+        $s = trim((string) $request->q);
+        $real = $s !== '' ? $this->realParties($s, $request->kind) : collect();
+        return response()->json($demo->concat($real)->values());
+    }
+
+    /** "8" → "8GB" so real attributes fit the demo's option lists. */
+    private function realAttributes($raw): array
+    {
+        $a = is_array($raw) ? $raw : (json_decode((string) $raw, true) ?: []);
+        $out = [];
+        foreach (['ram', 'storage', 'color', 'processor', 'os', 'display', 'gpu'] as $k) {
+            $v = trim((string) ($a[$k] ?? ''));
+            if ($v === '') continue;
+            if (in_array($k, ['ram', 'storage'], true) && is_numeric($v)) $v .= 'GB';
+            $out[$k] = $v;
+        }
+        return $out;
+    }
+
+    /**
+     * Real products (read only) for a demo category, shaped like demo products
+     * with stock 0. Ones already copied into the demo are left out.
+     */
+    private function realProducts(string $s, ?string $category, int $limit = 10)
+    {
+        $slugs = $category ? (self::REAL_CATEGORY[$category] ?? []) : array_merge(...array_values(self::REAL_CATEGORY));
+        if (!$slugs) return collect();
+        $catIds = DB::table('categories')->whereIn('slug', $slugs)->pluck('slug', 'id');
+        if ($catIds->isEmpty()) return collect();
+        $copied = DB::table('demo_products')->whereNotNull('real_product_id')->pluck('real_product_id');
+        $rows = DB::table('products as p')->leftJoin('brands as b', 'b.id', '=', 'p.brand_id')
+            ->whereNull('p.deleted_at')->whereIn('p.category_id', $catIds->keys())
+            ->whereNotIn('p.id', $copied)
+            ->where(fn($w) => $w->where('p.name', 'like', "%{$s}%")->orWhere('b.name', 'like', "%{$s}%"))
+            ->orderByDesc('p.id')->limit($limit * 4)
+            ->get(['p.id', 'p.category_id', 'p.name', 'p.attributes', 'p.purchase_price', 'p.selling_price',
+                'p.wholeseller_price', 'p.min_selling_price', 'b.name as brand']);
+
+        $seen = [];
+        return $rows->map(function ($r) use ($catIds, $category) {
+            $slug = $catIds[$r->category_id];
+            $key = $category ?: (array_search([$slug], self::REAL_CATEGORY, true) ?: ($slug === 'accessory' ? 'accessory' : 'laptop_new'));
+            $raw = json_decode((string) $r->attributes, true) ?: [];
+            $cat = self::CATEGORIES[$key];
+            $gst = isset($raw['gst_rate']) ? (float) preg_replace('/[^0-9.]/', '', (string) $raw['gst_rate']) : $cat['gst'];
+            return (object) [
+                'id' => null, 'real_id' => $r->id, 'source' => 'real', 'category' => $key,
+                'name' => strtoupper(trim($r->name)), 'brand' => $r->brand, 'type' => $raw['type'] ?? null,
+                'attributes' => $this->realAttributes($raw), 'barcode' => null,
+                'hsn' => $cat['hsn'], 'gst_rate' => $cat['second_hand'] ? 0 : $gst,
+                'mrp' => 0, 'selling_price' => (float) $r->selling_price, 'wholesale_price' => (float) $r->wholeseller_price,
+                'min_price' => (float) $r->min_selling_price, 'last_cost' => (float) $r->purchase_price,
+                'last_cost_incl_gst' => 0, 'qty' => 0, 'stock' => 0, 'units' => [], 'serial_label' => $cat['serial'],
+            ];
+        })->filter(function ($p) use (&$seen) {
+            $k = $p->category . '|' . $p->name . '|' . json_encode($p->attributes);
+            if (isset($seen[$k])) return false;
+            return $seen[$k] = true;
+        })->take($limit)->values();
     }
 
     private function productRows($query)
@@ -110,7 +210,11 @@ class DemoLabController extends Controller
             $q->where(fn($w) => $w->where('name', 'like', "%{$s}%")->orWhere('brand', 'like', "%{$s}%")
                 ->orWhere('type', 'like', "%{$s}%")->orWhere('barcode', $s));
         }
-        return response()->json($this->productRows($q->limit((int) ($request->limit ?: 30))));
+        $limit = (int) ($request->limit ?: 30);
+        $demo = $this->productRows($q->limit($limit))->map(function ($p) { $p->source = 'demo'; return $p; });
+        $s = trim((string) $request->q);
+        $real = $s !== '' ? $this->realProducts($s, $request->category, 10) : collect();
+        return response()->json($demo->concat($real)->values());
     }
 
     /**
@@ -141,7 +245,9 @@ class DemoLabController extends Controller
 
         $q = DB::table('demo_products')->where(fn($w) => $w->where('name', 'like', "%{$s}%")
             ->orWhere('brand', 'like', "%{$s}%")->orWhere('type', 'like', "%{$s}%"))->orderBy('name')->limit(12);
-        return response()->json(['matches' => $this->productRows($q)]);
+        $demo = $this->productRows($q)->map(function ($p) { $p->source = 'demo'; return $p; });
+        // real products only as a hint: they have no demo stock until a demo purchase brings them in
+        return response()->json(['matches' => $demo->concat($this->realProducts($s, null, 5))->values()]);
     }
 
     // ─────────────────────────────────────────────── parties ──
@@ -149,6 +255,19 @@ class DemoLabController extends Controller
     private function resolveParty(?array $p, string $kind): ?int
     {
         if (!$p) return null;
+        if (!empty($p['real_id'])) {
+            $copy = DB::table('demo_parties')->where('real_entity_id', $p['real_id'])->value('id');
+            if ($copy) return $copy;
+            $e = DB::table('entities')->whereNull('deleted_at')->where('id', $p['real_id'])->first();
+            if ($e) {
+                return DB::table('demo_parties')->insertGetId([
+                    'kind' => $kind, 'real_entity_id' => $e->id, 'name' => strtoupper(trim($e->name)),
+                    'phone' => ($p['phone'] ?? null) ?: $e->phone, 'address' => ($p['address'] ?? null) ?: $e->address,
+                    'gstin' => ($p['gstin'] ?? null) ?: $e->gst_number, 'id_proof' => $p['id_proof'] ?? null,
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
+        }
         if (!empty($p['id'])) {
             $exists = DB::table('demo_parties')->where('id', $p['id'])->first();
             if ($exists) {
@@ -324,15 +443,22 @@ class DemoLabController extends Controller
         if (!empty($item['product_id']) && DB::table('demo_products')->where('id', $item['product_id'])->exists()) {
             return (int) $item['product_id'];
         }
+        if (!empty($item['real_product_id'])) {
+            $copy = DB::table('demo_products')->where('real_product_id', $item['real_product_id'])->value('id');
+            if ($copy) return $copy;
+        }
         $p = $item['product'] ?? [];
         $catKey = (string) ($p['category'] ?? '');
         $cat = $this->cat($catKey);
         $name = strtoupper(trim((string) ($p['name'] ?? '')));
         if ($name === '') throw ValidationException::withMessages(['items' => 'Every line needs a product name.']);
-        $found = DB::table('demo_products')->where('category', $catKey)->where('name', $name)->value('id');
+        $realId = !empty($item['real_product_id'])
+            && DB::table('products')->where('id', $item['real_product_id'])->exists() ? (int) $item['real_product_id'] : null;
+        $found = $realId ? null : DB::table('demo_products')->where('category', $catKey)->where('name', $name)
+            ->where('attributes', json_encode($p['attributes'] ?? []))->value('id');
         if ($found) return $found;
         return DB::table('demo_products')->insertGetId([
-            'category' => $catKey, 'name' => $name, 'brand' => $p['brand'] ?? null, 'type' => $p['type'] ?? null,
+            'category' => $catKey, 'real_product_id' => $realId, 'name' => $name, 'brand' => $p['brand'] ?? null, 'type' => $p['type'] ?? null,
             'attributes' => json_encode($p['attributes'] ?? []), 'barcode' => $p['barcode'] ?? null,
             'hsn' => $p['hsn'] ?? $cat['hsn'], 'gst_rate' => $p['gst_rate'] ?? $cat['gst'],
             'low_stock_at' => (int) ($p['low_stock_at'] ?? 0),

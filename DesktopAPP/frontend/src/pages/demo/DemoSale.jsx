@@ -28,6 +28,7 @@ export default function DemoSale() {
   const unitsInCart = cart.filter(c => c.unit).map(c => c.unit.id);
 
   const addProduct = (p, unit = null) => {
+    if (p.source === 'real') { toast.warn(`${p.name} abhi demo stock me nahi hai — pehle Demo Purchase se lo (asli data se copy ban jayegi).`); return; }
     const serial = !!cats[p.category]?.serial;
     if (serial && unit && unitsInCart.includes(unit.id)) { toast.info(`${unit.serial} pehle se bill me hai`); return; }
     if (!serial) {
@@ -153,7 +154,9 @@ export default function DemoSale() {
               render={p => (
                 <>
                   <span>{CAT_ICON[p.category]}</span><b>{p.name}</b>
-                  {p.__unit ? <span className="r">{p.__unit.serial}</span> : <span className="r">stock {p.stock} · {rupee(p.selling_price)}</span>}
+                  {p.__unit ? <span className="r">{p.__unit.serial}</span>
+                    : p.source === 'real' ? <span className="r">asli product · demo stock 0</span>
+                    : <span className="r">stock {p.stock} · {rupee(p.selling_price)}</span>}
                 </>
               )}
             />
@@ -271,9 +274,9 @@ export default function DemoSale() {
           <div style={{ marginTop: 10 }}>
             <label className="dl-f">Customer
               <Suggest value={party.name} placeholder="Naam (khaali = walk-in)"
-                onChange={v => setParty(p => ({ ...p, name: v, id: undefined }))} fetcher={partyFetcher}
-                onPick={p => setParty({ id: p.id, name: p.name, phone: p.phone || '', address: p.address || '' })}
-                render={p => <><b>{p.name}</b><span className="r">{p.phone || ''} {Number(p.balance) > 0 ? `· baaki ${rupee(p.balance)}` : ''}</span></>} />
+                onChange={v => setParty(p => ({ ...p, name: v, id: undefined, real_id: undefined }))} fetcher={partyFetcher}
+                onPick={p => setParty({ id: p.id || undefined, real_id: p.source === 'real' ? p.real_id : undefined, name: p.name, phone: p.phone || '', address: p.address || '' })}
+                render={p => <>{p.source === 'real' && <span className="dl-chip muted">asli</span>}<b>{p.name}</b><span className="r">{p.phone || ''} {Number(p.balance) > 0 ? `· baaki ${rupee(p.balance)}` : ''}</span></>} />
             </label>
             {!party.id && (
               <div className="dl-row" style={{ marginTop: 6 }}>

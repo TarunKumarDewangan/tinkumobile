@@ -8,7 +8,7 @@ let keySeq = 1;
 const newLine = (category, meta) => {
   const c = meta?.categories?.[category] || {};
   return {
-    key: keySeq++, category, product_id: null, name: '', brand: '', type: '', barcode: '', attrs: {}, cond: {},
+    key: keySeq++, category, product_id: null, real_product_id: null, name: '', brand: '', type: '', barcode: '', attrs: {}, cond: {},
     qty: 1, rate: '', rate_mode: 'ex', td: '', cd: '', gst_rate: c.gst ?? 18,
     selling_price: '', mrp: '', low_stock_at: '', serials: c.serial ? [''] : [],
   };
@@ -71,10 +71,11 @@ export default function DemoPurchase() {
   const productFetcher = useCallback(category => q => demoApi.get('/products', { q, category, limit: 10 }), []);
 
   const pickProduct = (l, p) => setLine(l.key, {
-    product_id: p.id, name: p.name, brand: p.brand || '', type: p.type || '', barcode: p.barcode || '',
+    product_id: p.id || null, real_product_id: p.source === 'real' ? p.real_id : null, name: p.name, brand: p.brand || '', type: p.type || '', barcode: p.barcode || '',
     attrs: p.attributes || {}, gst_rate: Number(p.gst_rate),
     rate: Number(p.last_cost) > 0 ? Number(p.last_cost) : l.rate, rate_mode: 'ex',
     selling_price: Number(p.selling_price) || '', mrp: Number(p.mrp) || '',
+    ...(p.source === 'real' ? { gst_rate: secondHand ? 0 : Number(p.gst_rate) } : {}),
   });
 
   const problems = useMemo(() => {
@@ -107,6 +108,7 @@ export default function DemoPurchase() {
         payments: payments.map(p => ({ mode: p.mode, amount: Number(p.amount) || 0 })),
         items: lines.map((l, i) => ({
           product_id: l.product_id || undefined,
+          real_product_id: l.real_product_id || undefined,
           product: l.product_id ? undefined : {
             category: l.category, name: l.name, brand: l.brand || null, type: l.type || null, barcode: l.barcode || null,
             attributes: l.attrs, gst_rate: Number(l.gst_rate), low_stock_at: Number(l.low_stock_at) || 0,
@@ -167,10 +169,10 @@ export default function DemoPurchase() {
               <label className="dl-f" style={{ gridColumn: 'span 2' }}>{secondHand ? 'Seller ka naam' : 'Supplier'}
                 <Suggest
                   value={party.name} placeholder={secondHand ? 'e.g. Rahul Verma' : 'Supplier ka naam likho…'}
-                  onChange={v => setParty(p => ({ ...p, name: v, id: undefined }))}
+                  onChange={v => setParty(p => ({ ...p, name: v, id: undefined, real_id: undefined }))}
                   fetcher={partyFetcher}
-                  onPick={p => setParty({ id: p.id, name: p.name, phone: p.phone || '', gstin: p.gstin || '', id_proof: p.id_proof || '' })}
-                  render={p => <><b>{p.name}</b> <span className="r">{p.phone || ''} {Number(p.balance) ? `· bal ${rupee(Math.abs(p.balance))} ${p.balance > 0 ? 'Dr' : 'Cr'}` : ''}</span></>}
+                  onPick={p => setParty({ id: p.id || undefined, real_id: p.source === 'real' ? p.real_id : undefined, name: p.name, phone: p.phone || '', gstin: p.gstin || '', id_proof: p.id_proof || '' })}
+                  render={p => <>{p.source === 'real' && <span className="dl-chip muted">asli</span>}<b>{p.name}</b> <span className="r">{p.phone || ''} {Number(p.balance) ? `· bal ${rupee(Math.abs(p.balance))} ${p.balance > 0 ? 'Dr' : 'Cr'}` : ''}</span></>}
                 />
               </label>
               <label className="dl-f">Phone
@@ -216,7 +218,9 @@ export default function DemoPurchase() {
                 <div className="dl-line-head">
                   <span className="dl-chip muted">{idx + 1}</span>
                   <CatChip cat={l.category} meta={meta} />
-                  {l.product_id ? <span className="dl-chip good">Purana product</span> : (l.name && <span className="dl-chip muted">Naya product banega</span>)}
+                  {l.product_id ? <span className="dl-chip good">Demo product</span>
+                    : l.real_product_id ? <span className="dl-chip good" title="Asli product ki copy demo me banegi — asli data nahi badlega">Asli product se (copy)</span>
+                    : (l.name && <span className="dl-chip muted">Naya product banega</span>)}
                   <button type="button" className="dl-x" aria-label="Remove line" onClick={() => setLines(ls => ls.filter(x => x.key !== l.key))}>×</button>
                 </div>
 
@@ -224,24 +228,24 @@ export default function DemoPurchase() {
                   <label className="dl-f" style={{ gridColumn: 'span 2' }}>Product
                     <Suggest
                       value={l.name} autoFocus placeholder={c.group === 'laptop' ? 'e.g. HP 15s FQ5111TU' : c.group === 'mobile' ? 'e.g. Vivo Y28 5G' : 'e.g. boAt Rockerz 255'}
-                      onChange={v => setLine(l.key, { name: v, product_id: null })}
+                      onChange={v => setLine(l.key, { name: v, product_id: null, real_product_id: null })}
                       fetcher={productFetcher(l.category)} onPick={p => pickProduct(l, p)}
-                      render={p => <><b>{p.name}</b><span className="r">stock {p.stock} · last {rupee(p.last_cost)}</span></>}
+                      render={p => <>{p.source === 'real' && <span className="dl-chip muted">asli</span>}<b>{p.name}</b><span className="r">{[p.attributes?.ram, p.attributes?.storage, p.attributes?.color].filter(Boolean).join(' / ')} {p.source === 'real' ? `· buy ${rupee(p.last_cost)}` : `· stock ${p.stock} · last ${rupee(p.last_cost)}`}</span></>}
                     />
                   </label>
                   <label className="dl-f">Brand
-                    <input value={l.brand} onChange={e => setLine(l.key, { brand: e.target.value })} disabled={!!l.product_id} />
+                    <input value={l.brand} onChange={e => setLine(l.key, { brand: e.target.value })} disabled={!!(l.product_id || l.real_product_id)} />
                   </label>
                   {c.group === 'accessory' && (
                     <>
                       <label className="dl-f">Type
-                        <select value={l.type} onChange={e => setLine(l.key, { type: e.target.value })} disabled={!!l.product_id}>
+                        <select value={l.type} onChange={e => setLine(l.key, { type: e.target.value })} disabled={!!(l.product_id || l.real_product_id)}>
                           <option value="">— chuno —</option>
                           {(meta.accessory_types || []).map(t => <option key={t}>{t}</option>)}
                         </select>
                       </label>
                       <label className="dl-f">Barcode
-                        <input value={l.barcode} placeholder="scan karo" onChange={e => setLine(l.key, { barcode: e.target.value })} disabled={!!l.product_id} />
+                        <input value={l.barcode} placeholder="scan karo" onChange={e => setLine(l.key, { barcode: e.target.value })} disabled={!!(l.product_id || l.real_product_id)} />
                       </label>
                     </>
                   )}

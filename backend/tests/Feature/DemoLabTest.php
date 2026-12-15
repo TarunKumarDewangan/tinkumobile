@@ -145,4 +145,52 @@ class DemoLabTest extends TestCase
         $this->assertEquals(9000, $p['grand_total']);
         $this->assertEquals(0, $p['gst_total']);
     }
+
+    public function test_real_supplier_and_product_are_suggested_and_copied_without_changing_them()
+    {
+        $catId = DB::table('categories')->insertGetId(['name' => 'Mobile New', 'slug' => 'mobile-new', 'created_at' => now(), 'updated_at' => now()]);
+        $realProductId = DB::table('products')->insertGetId([
+            'category_id' => $catId, 'sku' => 'RN70-8-128', 'name' => 'REALME NARZO 70', 'purchase_price' => 11000, 'selling_price' => 13499,
+            'attributes' => json_encode(['ram' => '8', 'storage' => '128', 'color' => 'BLUE']),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $realEntityId = DB::table('entities')->insertGetId([
+            'name' => 'HP TELECOM RAIPUR', 'type' => 'SUPPLIER', 'phone' => '9000000001',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('entities')->insert(['name' => 'HDFC BANK', 'type' => 'BANK', 'created_at' => now(), 'updated_at' => now()]);
+        $before = [DB::table('products')->count(), DB::table('entities')->count(), DB::table('ledgers')->count(),
+            DB::table('products')->where('id', $realProductId)->value('updated_at')];
+
+        $this->assertContains('HDFC BANK', $this->api()->getJson('/api/demo/meta')->json('payment_modes'));
+
+        $party = collect($this->api()->getJson('/api/demo/parties?q=HP TEL')->json())->firstWhere('source', 'real');
+        $this->assertSame($realEntityId, $party['real_id']);
+        $product = collect($this->api()->getJson('/api/demo/products?q=NARZO&category=mobile_new')->json())->firstWhere('source', 'real');
+        $this->assertSame($realProductId, $product['real_id']);
+        $this->assertSame('8GB', $product['attributes']['ram']);
+
+        $buy = fn($imei) => $this->api()->postJson('/api/demo/purchases', [
+            'mode' => 'bill', 'date' => '2026-12-15', 'party' => ['real_id' => $realEntityId, 'name' => 'HP TELECOM RAIPUR'],
+            'items' => [[
+                'real_product_id' => $realProductId, 'qty' => 1, 'list_rate' => 11000, 'gst_rate' => 18,
+                'product' => ['category' => 'mobile_new', 'name' => 'REALME NARZO 70', 'attributes' => $product['attributes']],
+                'serials' => [$imei],
+            ]],
+            'payments' => [['mode' => 'HDFC BANK', 'amount' => 12980]],
+        ])->assertCreated();
+        $buy('861111111111111');
+        $buy('861111111111112');
+
+        // copied once into the demo, real tables untouched
+        $this->assertSame(1, DB::table('demo_parties')->where('real_entity_id', $realEntityId)->count());
+        $this->assertSame(1, DB::table('demo_products')->where('real_product_id', $realProductId)->count());
+        $this->assertSame(2, $this->stockOf('REALME NARZO 70'));
+        $this->assertSame($before, [DB::table('products')->count(), DB::table('entities')->count(), DB::table('ledgers')->count(),
+            DB::table('products')->where('id', $realProductId)->value('updated_at')]);
+
+        // once copied, the suggestion lists the demo copy, not the real record again
+        $list = collect($this->api()->getJson('/api/demo/parties?q=HP TEL')->json());
+        $this->assertSame(['demo'], $list->pluck('source')->unique()->values()->all());
+    }
 }
