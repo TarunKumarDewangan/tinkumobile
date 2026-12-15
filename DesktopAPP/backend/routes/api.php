@@ -226,29 +226,6 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ShopScope::class])->grou
     Route::put('/company-offers/{companyOffer}', [CompanyOfferController::class, 'update']);
 
     // Reports
-    // Demo Lab — sandbox for the new purchase / sale screens (demo_* tables only).
-    Route::prefix('demo')->controller(\App\Http\Controllers\Api\DemoLabController::class)->group(function () {
-        Route::get('/meta', 'meta');
-        Route::get('/parties', 'parties');
-        Route::get('/parties/{id}/ledger', 'partyLedger');
-        Route::get('/products', 'products');
-        Route::get('/lookup', 'lookup');
-        Route::get('/purchases', 'purchases');
-        Route::post('/purchases', 'storePurchase');
-        Route::get('/purchases/{id}', 'showPurchase');
-        Route::delete('/purchases/{id}', 'destroyPurchase');
-        Route::get('/sales', 'sales');
-        Route::post('/sales', 'storeSale');
-        Route::get('/sales/{id}', 'showSale');
-        Route::delete('/sales/{id}', 'destroySale');
-        Route::get('/stock', 'stock');
-        Route::get('/daybook', 'daybook');
-        Route::get('/gst', 'gst');
-        Route::get('/profit', 'profit');
-        Route::post('/sample', 'sample');
-        Route::post('/reset', 'reset');
-    });
-
     Route::prefix('reports')->group(function () {
         Route::get('/sales', [ReportController::class, 'sales']);
         Route::get('/combined-sales', [ReportController::class, 'combinedSalesReport']);

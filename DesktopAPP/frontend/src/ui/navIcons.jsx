@@ -7,7 +7,7 @@ import {
   CalendarClock, PiggyBank, Briefcase, Users, Store, KeyRound, ShieldCheck, History,
   AlertTriangle, Trash2, CalendarCheck, ScanSearch, CopyCheck, Trophy, Target, Send,
   LineChart, PieChart, CalendarRange, BadgePercent, ListChecks, ListPlus, Settings,
-  MessageSquare, Mail, Archive, Home, Menu, Circle, Download, FlaskConical,
+  MessageSquare, Mail, Archive, Home, Menu, Circle, Download,
 } from 'lucide-react';
 
 const BY_PATH = {
@@ -70,7 +70,6 @@ const BY_PATH = {
 const BY_SECTION = {
   Accounts: Landmark,
   'Master Entries': FolderKanban,
-  'Demo Lab': FlaskConical,
   'New Mobile': Smartphone,
   'Old/2nd Mobile': Repeat,
   'Other Products': Archive,

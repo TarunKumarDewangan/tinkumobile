@@ -38,17 +38,6 @@ const NAV = [
     ]
   },
   
-  {
-    section: 'Demo Lab',
-    dropdown: true,
-    children: [
-        { to: '/demo',          icon: '🧪', label: 'Lab Home',          perm: 'manage_users', end: true },
-        { to: '/demo/purchase', icon: '🛒', label: 'Demo Purchase',     perm: 'manage_users' },
-        { to: '/demo/sale',     icon: '🧾', label: 'Demo Sale',         perm: 'manage_users' },
-        { to: '/demo/stock',    icon: '📦', label: 'Demo Stock',        perm: 'manage_users' },
-        { to: '/demo/books',    icon: '📖', label: 'Demo Daybook',      perm: 'manage_users' },
-    ]
-  },
 
   {
     section: 'New Mobile',
