@@ -181,6 +181,28 @@ class SaleInvoice extends Model
         $this->save();
     }
 
+    /**
+     * Ledger types a Shop Finance plan posts for this bill on top of the sale
+     * itself (personal EMI interest, flat processing fee). They are posted by
+     * the controller, not by PostsToLedger, so the trait never removes them.
+     */
+    public const FINANCE_CHARGE_TYPES = ['SHOP_FINANCE_INTEREST', 'SHOP_FINANCE_PROCESSING_FEE'];
+
+    /**
+     * Remove this bill's finance interest / processing fee ledger rows (soft
+     * delete) — for a bill that is cancelled or deleted. Returns the ids of
+     * the accounts that lost a row, so the caller can resync their balances
+     * once its transaction commits.
+     */
+    public function removeFinanceCharges(): array
+    {
+        $rows = Ledger::whereIn('voucher_type', self::FINANCE_CHARGE_TYPES)
+            ->where('voucher_id', $this->id);
+        $entityIds = (clone $rows)->distinct()->pluck('entity_id')->filter()->values()->all();
+        $rows->delete();
+        return $entityIds;
+    }
+
     public function shop(): BelongsTo { return $this->belongsTo(Shop::class); }
     public function customer(): BelongsTo { return $this->belongsTo(Customer::class); }
     public function user(): BelongsTo { return $this->belongsTo(User::class); }

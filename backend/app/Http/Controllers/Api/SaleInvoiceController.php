@@ -1089,6 +1089,15 @@ class SaleInvoiceController extends Controller
         }
     }
 
+    /** Recalculate the cached balance of each given account. */
+    private function syncEntityBalances(array $entityIds): void
+    {
+        $service = app(\App\Services\EntityService::class);
+        foreach (\App\Models\Entity::whereIn('id', array_unique($entityIds))->get() as $entity) {
+            $service->syncBalance($entity);
+        }
+    }
+
     public function cancel(Request $request, SaleInvoice $saleInvoice)
     {
         $user = $request->user();
@@ -1096,12 +1105,16 @@ class SaleInvoiceController extends Controller
             return response()->json(['message' => 'Unauthorized'], 403);
         }
 
+        $chargedEntityIds = [];
         DB::beginTransaction();
         try {
             if (!$saleInvoice->is_cancelled) {
                 foreach ($saleInvoice->items as $item) {
                     Inventory::addStock($saleInvoice->shop_id, $item->product_id, $item->quantity);
                 }
+
+                // A cancelled bill owes no Shop Finance interest / processing fee either.
+                $chargedEntityIds = $saleInvoice->removeFinanceCharges();
 
                 if ($saleInvoice->wallet_credit_used > 0 && $saleInvoice->customer_id) {
                     \App\Models\Customer::where('id', $saleInvoice->customer_id)
@@ -1119,6 +1132,7 @@ class SaleInvoiceController extends Controller
                 }
             }
             DB::commit();
+            $this->syncEntityBalances($chargedEntityIds);
 
             // Audit log
             ActivityLog::log('SALE_CANCELLED', $user, "Sale #{$saleInvoice->invoice_no} cancelled");
@@ -1171,6 +1185,9 @@ class SaleInvoiceController extends Controller
                 $financePlan->payments()->delete();
                 $financePlan->delete();
             }
+            // The plan's interest / processing fee rows go with the bill — they
+            // are not part of PostsToLedger's own cleanup.
+            $chargedEntityIds = $saleInvoice->removeFinanceCharges();
             $saleInvoice->giftItems()->delete();
             $saleInvoice->items()->delete();
             $saleInvoice->delete();
@@ -1184,6 +1201,7 @@ class SaleInvoiceController extends Controller
             }
 
             DB::commit();
+            $this->syncEntityBalances($chargedEntityIds);
             // Audit log
             ActivityLog::log('SALE_DELETED', $user, "Sale #{$saleInvoice->invoice_no} deleted");
 
