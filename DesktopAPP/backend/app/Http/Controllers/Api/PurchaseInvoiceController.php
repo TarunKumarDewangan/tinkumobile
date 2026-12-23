@@ -91,22 +91,70 @@ class PurchaseInvoiceController extends Controller
         return PurchaseInvoiceResource::collection($page);
     }
 
-    /** Units sent back to the supplier, per line — shown next to the received count. */
+    /**
+     * What went back to the supplier from these bills. Each line gets
+     * returned_quantity and returned_imeis, and its imei is shown with the
+     * returned IMEIs added back so the bill reads as bought (10 bought = 10
+     * shown; edit forms count IMEIs for the quantity). In memory only. Each
+     * bill gets its returns and the net total after them.
+     */
     private function attachReturnedQuantities($invoices): void
     {
-        $items = $invoices->flatMap->items;
-        if ($items->isEmpty()) return;
-        $returned = \App\Models\PurchaseReturnItem::whereIn('purchase_item_id', $items->pluck('id'))
-            ->whereHas('purchaseReturn', fn($q) => $q->where('is_cancelled', false))
-            ->selectRaw('purchase_item_id, SUM(quantity) as qty')
-            ->groupBy('purchase_item_id')->pluck('qty', 'purchase_item_id');
-        foreach ($items as $item) $item->setAttribute('returned_quantity', (int) ($returned[$item->id] ?? 0));
+        if ($invoices->isEmpty()) return;
+        $rows = \App\Models\PurchaseReturnItem::with(['purchaseReturn', 'product:id,name'])
+            ->whereHas('purchaseReturn', fn($q) => $q->whereIn('purchase_invoice_id', $invoices->pluck('id'))
+                ->where('is_cancelled', false))
+            ->get()
+            ->groupBy(fn($r) => $r->purchaseReturn->purchase_invoice_id);
+
+        foreach ($invoices as $invoice) {
+            $mine = $rows[$invoice->id] ?? collect();
+            foreach ($invoice->items as $item) {
+                $lineRows = $mine->where('purchase_item_id', $item->id);
+                $imeis = $lineRows->pluck('imei')->filter()->values()->all();
+                $item->setAttribute('returned_quantity', (int) $lineRows->sum('quantity'));
+                $item->setAttribute('returned_imeis', $imeis);
+                if ($imeis) {
+                    $all = array_values(array_filter(array_map('trim', explode(',', (string) $item->imei)), fn($v) => $v !== ''));
+                    $item->setAttribute('imei', implode(',', array_values(array_unique(array_merge($all, $imeis)))));
+                }
+            }
+
+            $returns = $mine->groupBy('purchase_return_id')->map(function ($group) {
+                $r = $group->first()->purchaseReturn;
+                return [
+                    'id'           => $r->id,
+                    'return_no'    => $r->return_no,
+                    'return_date'  => $r->return_date?->toDateString() ?? (string) $r->return_date,
+                    'total_amount' => (float) $r->total_amount,
+                    'purchase_value' => (float) $r->purchase_value,
+                    'refund_amount'  => (float) $r->refund_amount,
+                    'refund_mode'    => $r->refund_mode,
+                    'adjusted'       => round((float) $r->total_amount - (float) $r->refund_amount, 2),
+                    'items' => $group->map(fn($i) => [
+                        'name'          => $i->product?->name,
+                        'imei'          => $i->imei,
+                        'quantity'      => (int) $i->quantity,
+                        'is_damaged'    => (bool) $i->is_damaged,
+                        'purchase_rate' => (float) $i->purchase_rate,
+                        'return_rate'   => (float) $i->return_rate,
+                        'total'         => (float) $i->total,
+                    ])->values()->all(),
+                ];
+            })->values();
+
+            $returnedTotal = round((float) $returns->sum('total_amount'), 2);
+            $invoice->setAttribute('returns', $returns->all());
+            $invoice->setAttribute('returned_units', (int) $mine->sum('quantity'));
+            $invoice->setAttribute('returned_total', $returnedTotal);
+            $invoice->setAttribute('returned_purchase_value', round((float) $returns->sum('purchase_value'), 2));
+            $invoice->setAttribute('net_total', round((float) $invoice->grand_total - $returnedTotal, 2));
+        }
     }
 
     /**
-     * A bill with goods already sent back can't be edited or deleted — its
-     * lines no longer hold the returned units, so re-saving them would put
-     * stock back that isn't there. Cancel the return(s) first.
+     * A bill with goods already sent back can't be deleted — the return
+     * would be left pointing at nothing. Cancel the return(s) first.
      */
     private function blockedByReturns(PurchaseInvoice $invoice): ?\Illuminate\Http\JsonResponse
     {
@@ -375,8 +423,6 @@ class PurchaseInvoiceController extends Controller
         if (!$user->hasFullAccess() && $purchaseInvoice->shop_id !== $user->shop_id) {
             return response()->json(['message' => 'Unauthorized'], 403);
         }
-        if ($blocked = $this->blockedByReturns($purchaseInvoice)) return $blocked;
-
         $this->resolveSupplierId($request);
 
         $data = $request->validate([
@@ -448,7 +494,15 @@ class PurchaseInvoiceController extends Controller
             return $imeiError;
         }
 
-        return DB::transaction(function () use ($data, $purchaseInvoice) {
+        // Goods already sent back to the supplier must stay on the bill
+        $returnService = app(\App\Services\PurchaseReturnService::class);
+        $returnRows = $returnService->activeReturnItems($purchaseInvoice);
+        if ($conflict = $returnService->editConflict($purchaseInvoice, $data, $returnRows)) {
+            return response()->json(['message' => $conflict], 422);
+        }
+
+        try {
+        return DB::transaction(function () use ($data, $purchaseInvoice, $returnService, $returnRows) {
             $shopId = $purchaseInvoice->shop_id;
 
             // ── Smart stock adjustment: compute per-product quantity snapshot BEFORE clearing items ──
@@ -674,8 +728,14 @@ class PurchaseInvoiceController extends Controller
                 }
             }
 
+            // Take the returned units off the rebuilt lines again
+            $returnService->reapplyAfterEdit($purchaseInvoice, $returnRows);
+
             return response()->json($purchaseInvoice->load('items.product'));
         });
+        } catch (\DomainException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
     }
 
     /**

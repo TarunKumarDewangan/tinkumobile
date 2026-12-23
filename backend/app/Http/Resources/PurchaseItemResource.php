@@ -27,6 +27,7 @@ class PurchaseItemResource extends JsonResource
             'damaged_quantity' => $this->damaged_quantity,
             // units sent back to the supplier (set by the purchase list / bill view)
             'returned_quantity' => (int) ($this->resource->getAttribute('returned_quantity') ?? 0),
+            'returned_imeis' => $this->resource->getAttribute('returned_imeis') ?? [],
             'unit_price' => $this->unit_price,
             // rate + its share of the bill's GST (set where the bill is shown)
             'cost_incl_gst' => $this->resource->getAttribute('cost_incl_gst'),

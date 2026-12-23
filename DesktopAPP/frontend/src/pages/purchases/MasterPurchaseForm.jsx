@@ -58,6 +58,7 @@ export default function MasterPurchaseForm() {
   const { id }     = useParams();
   const { isOwner, hasFullAccess } = useAuth();
   const [loading, setLoading] = useState(false);
+  const [returnedGoods, setReturnedGoods] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const enableBulkAdd = true; 
 
@@ -240,6 +241,7 @@ export default function MasterPurchaseForm() {
           }
         });
         setItems(grouped);
+        setReturnedGoods(p.returns || []);
       }).finally(() => setLoading(false));
     }
   }, [isOwner, id]);
@@ -1186,6 +1188,17 @@ export default function MasterPurchaseForm() {
         <button type="button" className="pf-back" onClick={() => navigate('/purchases?category_group=master')}>← Back</button>
       </div>
 
+      {returnedGoods.length > 0 && (
+        <div className="alert alert-warning py-2 px-3 mb-3 small" role="note">
+          <div className="fw-bold">↩ Goods from this bill were returned to the supplier — keep them on the bill:</div>
+          {returnedGoods.map(r => (
+            <div key={r.id}>
+              <span className="fw-bold">{r.return_no}</span>: {r.items.map(it => `${it.quantity}× ${it.name}${it.imei ? ` (IMEI ${it.imei})` : ''}`).join(', ')}
+            </div>
+          ))}
+          <div className="text-muted">Rates and other details can be changed. To remove a returned item, cancel its return first in Purchase Returns.</div>
+        </div>
+      )}
       {loading ? (
         <div className="text-center py-5"><div className="spinner-border text-primary"/></div>
       ) : (

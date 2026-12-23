@@ -72,9 +72,15 @@ class PurchaseReturnService
             ->selectRaw('purchase_item_id, SUM(quantity) as qty')
             ->groupBy('purchase_item_id')->pluck('qty', 'purchase_item_id');
 
+        // The bill's round-off and discount belong to its goods too: spread
+        // them over the lines, so sending everything back comes to exactly
+        // the bill total (₹15,547.45 of goods on a ₹15,547 bill → ₹15,547).
+        foreach ($invoice->items as $item) $item->setRelation('invoice', $invoice);
+        $goods = $invoice->items->sum(fn($i) => (int) $i->quantity * $i->costInclGst());
+        $share = ($goods > 0 && (float) $invoice->grand_total > 0) ? (float) $invoice->grand_total / $goods : 1.0;
+
         $lines = [];
         foreach ($invoice->items as $item) {
-            $item->setRelation('invoice', $invoice);
             $shopId = self::shopOf($item, $invoice);
             $imeis = self::imeiList($item->imei);
             $damaged = max(0, (int) $item->damaged_quantity);
@@ -102,7 +108,7 @@ class PurchaseReturnService
                 'quantity'         => (int) $item->quantity,
                 'received_quantity'=> (int) $item->received_quantity,
                 'returned_quantity'=> (int) ($returned[$item->id] ?? 0),
-                'purchase_rate'    => $item->costInclGst(),
+                'purchase_rate'    => round($item->costInclGst() * $share, 2),
                 'imeis'            => $available,
                 'sold_imeis'       => $sold,
                 'good_available'   => $goodQty,
@@ -302,5 +308,94 @@ class PurchaseReturnService
         if ($entity = Entity::find($return->accounting_entity_id)) {
             app(EntityService::class)->syncBalance($entity);
         }
+    }
+
+    /** Lines of active (not cancelled) returns made from this bill. */
+    public function activeReturnItems(PurchaseInvoice $invoice)
+    {
+        return PurchaseReturnItem::whereHas('purchaseReturn', fn($q) => $q
+                ->where('purchase_invoice_id', $invoice->id)->where('is_cancelled', false))
+            ->with('purchaseReturn:id,return_no')
+            ->get();
+    }
+
+    /**
+     * Editing a bill rebuilds its lines, so the returned units must still be
+     * on the bill afterwards: every returned IMEI on a line of the same
+     * product, and enough quantity per product. Returns the problem, or null.
+     */
+    public function editConflict(PurchaseInvoice $invoice, array $data, $rows): ?string
+    {
+        if ($rows->isEmpty()) return null;
+        $nos = $rows->pluck('purchaseReturn.return_no')->unique()->implode(', ');
+
+        if (($data['status'] ?? 'received') !== 'received') {
+            return "Goods from this bill were returned to the supplier ({$nos}). It can't go back to Ordered — cancel the return first.";
+        }
+        if ((int) $data['supplier_id'] !== (int) $invoice->supplier_id) {
+            return "Goods from this bill were returned to this supplier ({$nos}). Cancel the return first to change the supplier.";
+        }
+
+        $qtyByProduct = [];
+        $imeisByProduct = [];
+        foreach ($data['items'] as $item) {
+            $pid = (int) ($item['product_id'] ?? 0);
+            if (!$pid) continue;
+            $qtyByProduct[$pid] = ($qtyByProduct[$pid] ?? 0) + (int) $item['quantity'];
+            foreach (self::imeiList($item['imei'] ?? null) as $imei) $imeisByProduct[$pid][$imei] = true;
+        }
+
+        $names = \App\Models\Product::whereIn('id', $rows->pluck('product_id'))->pluck('name', 'id');
+        foreach ($rows->groupBy('product_id') as $pid => $group) {
+            $name = $names[$pid] ?? 'item';
+            foreach ($group as $row) {
+                if ($row->imei && !isset($imeisByProduct[$pid][$row->imei])) {
+                    return "IMEI {$row->imei} ({$name}) was returned to the supplier ({$row->purchaseReturn->return_no}) — keep it on the bill, or cancel that return first.";
+                }
+            }
+            $returned = (int) $group->sum('quantity');
+            if (($qtyByProduct[$pid] ?? 0) < $returned) {
+                return "{$returned} × {$name} were returned to the supplier ({$nos}) — the bill must keep at least {$returned}, or cancel the return first.";
+            }
+        }
+        return null;
+    }
+
+    /**
+     * After the bill's lines were rebuilt (every line back at full received
+     * quantity, returned IMEIs included), take the returned units off again
+     * and point each return line at its new purchase line. Stock is not
+     * touched: the edit's quantity diff already left the returned units out.
+     */
+    public function reapplyAfterEdit(PurchaseInvoice $invoice, $rows): void
+    {
+        if ($rows->isEmpty()) return;
+        $items = PurchaseItem::where('purchase_invoice_id', $invoice->id)->orderBy('id')->get();
+
+        // IMEI units first, so quantity units only use what is left
+        foreach ($rows->sortBy(fn($r) => $r->imei ? 0 : 1) as $row) {
+            $candidates = $items->where('product_id', $row->product_id);
+            $target = null;
+            if ($row->imei) {
+                $target = $candidates->first(fn($it) => in_array($row->imei, self::imeiList($it->imei), true));
+                if (!$target) throw new \DomainException("IMEI {$row->imei} is missing from the bill.");
+                $target->imei = implode(',', array_values(array_diff(self::imeiList($target->imei), [$row->imei])));
+                $target->received_quantity = max(0, (int) $target->received_quantity - 1);
+            } else {
+                $left = (int) $row->quantity;
+                foreach ($candidates as $it) {
+                    $take = min($left, (int) $it->received_quantity);
+                    if ($take <= 0) continue;
+                    $it->received_quantity = (int) $it->received_quantity - $take;
+                    $target ??= $it;
+                    $left -= $take;
+                    if ($left === 0) break;
+                }
+                if ($left > 0) throw new \DomainException('The bill no longer has enough quantity for the returned goods.');
+            }
+            $row->purchase_item_id = $target->id;
+            $row->save();
+        }
+        foreach ($items as $it) if ($it->isDirty()) $it->save();
     }
 }

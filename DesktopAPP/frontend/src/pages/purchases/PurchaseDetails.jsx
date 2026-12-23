@@ -247,7 +247,11 @@ export default function PurchaseDetails() {
                       <td>
                         <div className="fw-bold text-dark">{(item.product?.brand ? item.product.brand.name.toUpperCase() + ' ' : '') + item.product?.name.toUpperCase()}</div>
                         <div className="d-flex gap-2 mt-1" style={{ fontSize: '0.7rem' }}>
-                            {item.imei && <span className="text-muted border-end pe-2">IMEI: {item.imei}</span>}
+                            {item.imei && <span className="text-muted border-end pe-2">IMEI: {item.imei.split(',').filter(Boolean).map((imei, k) => (
+                              <span key={k}>{k > 0 && ', '}{(item.returned_imeis || []).includes(imei)
+                                ? <span className="text-danger" title="Returned to the supplier"><s>{imei}</s> ↩ RETURNED</span>
+                                : imei}</span>
+                            ))}</span>}
                             {item.ram && <span className="text-muted border-end pe-2">RAM: {item.ram}</span>}
                             {item.storage && <span className="text-muted border-end pe-2">ROM: {item.storage}</span>}
                             {item.color && <span className="text-muted">COL: {item.color}</span>}
@@ -296,6 +300,47 @@ export default function PurchaseDetails() {
                     <td colSpan={3} className="text-end fw-bold">Grand Total:</td>
                     <td className="text-end fw-bold text-primary">₹{parseFloat(purchase.grand_total).toLocaleString('en-IN')}</td>
                   </tr>
+                  {(purchase.returns || []).length > 0 && <>
+                    <tr className="bg-danger-subtle">
+                      <td colSpan={4} className="fw-bold text-danger small pt-3">↩ RETURNED TO SUPPLIER</td>
+                    </tr>
+                    {purchase.returns.map(r => (
+                      <tr key={r.id} className="small">
+                        <td colSpan={3}>
+                          <Link to={`/purchases/returns?open=${r.id}`} className="fw-bold text-danger">{r.return_no}</Link>
+                          <span className="text-muted"> · {formatDate(r.return_date)} · </span>
+                          {r.items.map((it, k) => (
+                            <div key={k} className="ms-3">
+                              {it.quantity}× {it.name}{it.imei ? ` (IMEI ${it.imei})` : ''} @ ₹{it.return_rate.toLocaleString('en-IN')}
+                              {it.return_rate !== it.purchase_rate && <span className="text-muted"> (bought @ ₹{it.purchase_rate.toLocaleString('en-IN')})</span>}
+                              {it.is_damaged && <span className="badge bg-danger ms-1">DAMAGED</span>}
+                            </div>
+                          ))}
+                          <span className={`badge ms-3 ${r.refund_amount > 0 ? 'bg-success' : 'bg-secondary'}`}>
+                            {r.refund_amount > 0 ? `${r.refund_mode} ₹${r.refund_amount.toLocaleString('en-IN')}` : 'ADJUSTED'}
+                          </span>
+                          {r.refund_amount > 0 && r.adjusted > 0 && <span className="badge bg-secondary ms-1">ADJUSTED ₹{r.adjusted.toLocaleString('en-IN')}</span>}
+                        </td>
+                        <td className="text-end text-danger fw-bold">- ₹{r.total_amount.toLocaleString('en-IN')}</td>
+                      </tr>
+                    ))}
+                    {(() => {
+                      const loss = Math.round((purchase.returned_purchase_value - purchase.returned_total) * 100) / 100;
+                      return loss !== 0 && (
+                        <tr className="small">
+                          <td colSpan={3} className="text-end text-muted">{loss > 0 ? 'Loss on return (bought higher than returned)' : 'Gain on return'}:</td>
+                          <td className={`text-end fw-bold ${loss > 0 ? 'text-danger' : 'text-success'}`}>₹{Math.abs(loss).toLocaleString('en-IN')}</td>
+                        </tr>
+                      );
+                    })()}
+                    <tr className="fs-6 border-top border-dark border-2">
+                      <td colSpan={3} className="text-end fw-bold">
+                        Net Purchase (after return):
+                        <div className="small text-muted fw-normal">Items {purchase.items.reduce((s, i) => s + (i.quantity || 0), 0)} → {purchase.items.reduce((s, i) => s + (i.quantity || 0), 0) - purchase.returned_units}</div>
+                      </td>
+                      <td className="text-end fw-bold text-dark">₹{parseFloat(purchase.net_total).toLocaleString('en-IN')}</td>
+                    </tr>
+                  </>}
                 </tfoot>
               </table>
             </div>

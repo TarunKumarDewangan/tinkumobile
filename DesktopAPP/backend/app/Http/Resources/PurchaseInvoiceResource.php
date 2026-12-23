@@ -42,6 +42,12 @@ class PurchaseInvoiceResource extends JsonResource
             'gst_rounding_mode' => $this->gst_rounding_mode,
             'notes' => $this->notes,
             'items' => PurchaseItemResource::collection($this->whenLoaded('items')),
+            // goods sent back to the supplier (set by the purchase list / bill view)
+            'returns' => $this->resource->getAttribute('returns') ?? [],
+            'returned_units' => (int) ($this->resource->getAttribute('returned_units') ?? 0),
+            'returned_total' => (float) ($this->resource->getAttribute('returned_total') ?? 0),
+            'returned_purchase_value' => (float) ($this->resource->getAttribute('returned_purchase_value') ?? 0),
+            'net_total' => $this->resource->getAttribute('net_total') ?? (float) $this->grand_total,
         ];
     }
 }

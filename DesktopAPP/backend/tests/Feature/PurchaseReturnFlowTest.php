@@ -208,7 +208,7 @@ class PurchaseReturnFlowTest extends TestCase
         $this->assertSame(0, $this->stock($phone));
         $this->assertSame(2, Transaction::count()); // refund + its bank copy
 
-        // The bill can't be edited or deleted while the return stands.
+        // The bill can't be deleted while the return stands.
         $this->actingAs($this->owner)->deleteJson("/api/purchase-invoices/{$invoice->id}")->assertStatus(422);
 
         $ret = PurchaseReturn::first();
@@ -248,5 +248,132 @@ class PurchaseReturnFlowTest extends TestCase
         [$invoice, $item] = $this->purchase($this->cover(), 5, 100, null, 'ordered');
         $this->returnIt($invoice, [['purchase_item_id' => $item->id, 'quantity' => 1, 'return_rate' => 100]])
             ->assertStatus(422)->assertJsonFragment(['message' => 'This purchase is still ORDERED — nothing was added to stock, so there is nothing to return. Receive it first.']);
+    }
+
+    private function editBill(PurchaseInvoice $invoice, array $items, array $extra = [])
+    {
+        return $this->actingAs($this->owner)->putJson("/api/purchase-invoices/{$invoice->id}", $extra + [
+            'supplier_id' => $this->supplier->id, 'purchase_date' => now()->subDay()->toDateString(),
+            'status' => 'received', 'bill_type' => 'kaccha', 'calculate_gst' => false, 'items' => $items,
+        ]);
+    }
+
+    public function test_the_bill_still_reads_as_bought_with_its_returns_and_net_total()
+    {
+        $phone = $this->phone();
+        [$invoice] = $this->purchase($phone, 3, 25000, 'IMEI111,IMEI222,IMEI333');
+        $line = $invoice->items()->first();
+        $this->returnIt($invoice, [['purchase_item_id' => $line->id, 'imeis' => ['IMEI222'], 'return_rate' => 24000]])->assertCreated();
+
+        foreach (["/api/purchase-invoices/{$invoice->id}", '/api/purchase-invoices'] as $url) {
+            $bill = $this->actingAs($this->owner)->getJson($url)->assertOk()->json();
+            $bill = $bill['data'][0] ?? $bill['data'] ?? $bill;
+            $this->assertSame(3, (int) $bill['items'][0]['quantity']);
+            $this->assertEqualsCanonicalizing(['IMEI111', 'IMEI222', 'IMEI333'], explode(',', $bill['items'][0]['imei']));
+            $this->assertSame(['IMEI222'], $bill['items'][0]['returned_imeis']);
+            $this->assertEquals(75000, $bill['grand_total']);
+            $this->assertEquals(24000, $bill['returned_total']);
+            $this->assertEquals(51000, $bill['net_total']);
+            $this->assertSame(1, $bill['returned_units']);
+            $this->assertCount(1, $bill['returns']);
+            $this->assertEquals(25000, $bill['returns'][0]['items'][0]['purchase_rate']);
+            $this->assertEquals(24000, $bill['returns'][0]['items'][0]['return_rate']);
+            $this->assertEquals(24000, $bill['returns'][0]['adjusted']);
+        }
+        // the stored line still has the unit out — stock lists rely on it
+        $this->assertSame('IMEI111,IMEI333', $line->fresh()->imei);
+    }
+
+    public function test_the_bill_can_be_edited_after_a_return()
+    {
+        $phone = $this->phone();
+        [$invoice, $item] = $this->purchase($phone, 3, 25000, 'IMEI111,IMEI222,IMEI333');
+        $this->returnIt($invoice, [['purchase_item_id' => $item->id, 'imeis' => ['IMEI222'], 'return_rate' => 25000]])->assertCreated();
+
+        // the edit form sends the bill as it reads: all 3 IMEIs, new rate
+        $this->editBill($invoice, [[
+            'product_id' => $phone->id, 'quantity' => 3, 'unit_price' => 26000, 'imei' => 'IMEI111,IMEI222,IMEI333',
+        ]])->assertOk();
+
+        $line = PurchaseItem::where('purchase_invoice_id', $invoice->id)->sole();
+        $this->assertSame('IMEI111,IMEI333', $line->imei);
+        $this->assertSame(3, (int) $line->quantity);
+        $this->assertSame(2, (int) $line->received_quantity);
+        $this->assertEquals(26000, $line->unit_price);
+        $this->assertSame(2, $this->stock($phone));
+        $this->assertSame($line->id, (int) \App\Models\PurchaseReturnItem::sole()->purchase_item_id);
+        $this->assertEquals(78000, $invoice->fresh()->grand_total);
+        $this->assertEquals(25000, Ledger::where('voucher_type', 'PURCHASE_RETURN')->sole()->debit); // return unchanged
+
+        $bill = $this->actingAs($this->owner)->getJson("/api/purchase-invoices/{$invoice->id}")->json();
+        $bill = $bill['data'] ?? $bill;
+        $this->assertEquals(53000, $bill['net_total']);
+
+        // a second edit works the same, and cancelling afterwards restores the new line
+        $this->editBill($invoice, [[
+            'product_id' => $phone->id, 'quantity' => 3, 'unit_price' => 26000, 'imei' => 'IMEI111,IMEI222,IMEI333',
+        ]])->assertOk();
+        $this->assertSame(2, $this->stock($phone));
+        $ret = PurchaseReturn::sole();
+        $this->actingAs($this->owner)->withHeaders($this->pin())->postJson("/api/purchase-returns/{$ret->id}/cancel")->assertOk();
+        $line = PurchaseItem::where('purchase_invoice_id', $invoice->id)->sole();
+        $this->assertEqualsCanonicalizing(['IMEI111', 'IMEI222', 'IMEI333'], explode(',', $line->imei));
+        $this->assertSame(3, (int) $line->received_quantity);
+        $this->assertSame(3, $this->stock($phone));
+    }
+
+    public function test_quantity_lines_keep_their_return_through_an_edit()
+    {
+        $cover = $this->cover();
+        [$invoice, $item] = $this->purchase($cover, 10, 100);
+        $this->returnIt($invoice, [['purchase_item_id' => $item->id, 'quantity' => 4, 'return_rate' => 100]])->assertCreated();
+        $this->assertSame(6, $this->stock($cover));
+
+        $this->editBill($invoice, [['product_id' => $cover->id, 'quantity' => 12, 'unit_price' => 100]])->assertOk();
+        $line = PurchaseItem::where('purchase_invoice_id', $invoice->id)->sole();
+        $this->assertSame(12, (int) $line->quantity);
+        $this->assertSame(8, (int) $line->received_quantity);
+        $this->assertSame(8, $this->stock($cover)); // 2 more bought, the 4 returned stay out
+    }
+
+    public function test_an_edit_cannot_drop_returned_goods()
+    {
+        $phone = $this->phone();
+        [$invoice, $item] = $this->purchase($phone, 3, 25000, 'IMEI111,IMEI222,IMEI333');
+        $this->returnIt($invoice, [['purchase_item_id' => $item->id, 'imeis' => ['IMEI222'], 'return_rate' => 25000]])->assertCreated();
+        $ret = PurchaseReturn::sole();
+
+        $this->editBill($invoice, [['product_id' => $phone->id, 'quantity' => 2, 'unit_price' => 25000, 'imei' => 'IMEI111,IMEI333']])
+            ->assertStatus(422)->assertJsonFragment(['message' => "IMEI IMEI222 (VIVO V80 5G) was returned to the supplier ({$ret->return_no}) — keep it on the bill, or cancel that return first."]);
+        $this->editBill($invoice, [['product_id' => $phone->id, 'quantity' => 3, 'unit_price' => 25000, 'imei' => 'IMEI111,IMEI222,IMEI333']], ['status' => 'ordered'])
+            ->assertStatus(422);
+        $other = Supplier::create(['name' => 'OTHER', 'phone' => '9000000009', 'address' => 'x']);
+        $this->editBill($invoice, [['product_id' => $phone->id, 'quantity' => 3, 'unit_price' => 25000, 'imei' => 'IMEI111,IMEI222,IMEI333']], ['supplier_id' => $other->id])
+            ->assertStatus(422);
+
+        $cover = $this->cover();
+        [$bill2, $line2] = $this->purchase($cover, 10, 100);
+        $this->returnIt($bill2, [['purchase_item_id' => $line2->id, 'quantity' => 4, 'return_rate' => 100]])->assertCreated();
+        $this->editBill($bill2, [['product_id' => $cover->id, 'quantity' => 3, 'unit_price' => 100]])->assertStatus(422);
+
+        // nothing changed
+        $this->assertSame('IMEI111,IMEI333', $item->fresh()->imei);
+        $this->assertSame(2, $this->stock($phone));
+        $this->assertSame(6, $this->stock($cover));
+    }
+
+    public function test_a_full_return_comes_to_exactly_the_rounded_bill_total()
+    {
+        $phone = $this->phone();
+        [$invoice, $item] = $this->purchase($phone, 1, 15547.45, 'IMEI777');
+        $invoice->update(['round_off' => -0.45, 'grand_total' => 15547]);
+
+        $rate = $this->actingAs($this->owner)->getJson("/api/purchase-invoices/{$invoice->id}/returnable")->json('lines.0.purchase_rate');
+        $this->assertEquals(15547, $rate);
+        $this->returnIt($invoice, [['purchase_item_id' => $item->id, 'imeis' => ['IMEI777'], 'return_rate' => $rate]])->assertCreated();
+
+        $bill = $this->actingAs($this->owner)->getJson("/api/purchase-invoices/{$invoice->id}")->json();
+        $bill = $bill['data'] ?? $bill;
+        $this->assertEquals(0, $bill['net_total']);
     }
 }

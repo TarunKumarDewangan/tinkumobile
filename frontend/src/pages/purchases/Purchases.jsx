@@ -462,7 +462,7 @@ export default function Purchases() {
                             const ex = filteredAll[gi];
                             const exImeis = ex.imei ? ex.imei.split(',').filter(Boolean) : [];
                             const newImeis = row.imei ? row.imei.split(',').filter(Boolean) : [];
-                            filteredAll[gi] = { ...ex, imei: [...exImeis, ...newImeis].join(','), quantity: ex.quantity + row.quantity, received_quantity: (ex.received_quantity||0) + (row.received_quantity||0), damaged_quantity: (ex.damaged_quantity||0) + (row.damaged_quantity||0) };
+                            filteredAll[gi] = { ...ex, imei: [...exImeis, ...newImeis].join(','), quantity: ex.quantity + row.quantity, received_quantity: (ex.received_quantity||0) + (row.received_quantity||0), damaged_quantity: (ex.damaged_quantity||0) + (row.damaged_quantity||0), returned_quantity: (ex.returned_quantity||0) + (row.returned_quantity||0), returned_imeis: [...(ex.returned_imeis||[]), ...(row.returned_imeis||[])] };
                           } else {
                             seenG[key] = filteredAll.length;
                             filteredAll.push({ ...row });
@@ -490,7 +490,11 @@ export default function Purchases() {
                                 {/* Row 2: Config */}
                                 <div style={{marginTop:2,color:'#475569',fontSize:'.65rem'}}>
                                   {[item.ram, item.storage, item.color].filter(Boolean).join(' / ')}
-                                  {item.imei && item.imei.split(',').filter(Boolean).map((imei, ii) => (
+                                  {item.imei && item.imei.split(',').filter(Boolean).map((imei, ii) => (item.returned_imeis || []).includes(imei) ? (
+                                    <span key={ii} title="Returned to the supplier" style={{display:'inline-block',marginLeft:6,color:'#b91c1c',fontWeight:700}}>
+                                      🆔 <s>{imei}</s> ↩
+                                    </span>
+                                  ) : (
                                     <span key={ii} style={{display:'inline-block',marginLeft:6,color:'#475569',fontWeight:700}}>
                                       🆔 <Link to={category_group === 'master' ? `/sales/new-master?imei=${imei}` : `/sales/new?category_group=${category_group}&imei=${imei}`} style={{color: 'inherit', textDecoration: 'underline'}} title="Click to create sale for this IMEI">{imei}</Link>
                                     </span>
@@ -504,12 +508,37 @@ export default function Purchases() {
                                 {isExpanded ? '▲ Show less' : `+${extra} more — click to expand`}
                               </button>
                             )}
+                            {(p.returns || []).length > 0 && (
+                              <div className="pm-returned-box" style={{marginTop:6,padding:'5px 7px',background:'#fef2f2',border:'1px dashed #fca5a5',borderRadius:6,fontSize:'.65rem',color:'#7f1d1d'}}>
+                                <div style={{fontWeight:800,marginBottom:2}}>↩ Returned to supplier</div>
+                                {p.returns.map(r => (
+                                  <div key={r.id} style={{marginBottom:2}}>
+                                    <Link to={`/purchases/returns?open=${r.id}`} style={{color:'inherit',fontWeight:700}}>{r.return_no}</Link>
+                                    {' · '}{formatDate(r.return_date)}{' · '}
+                                    {r.items.map((it, k) => (
+                                      <span key={k}>{k > 0 && ', '}{it.quantity}× {it.name}{it.imei ? ` (${it.imei})` : ''} @ ₹{it.return_rate.toLocaleString('en-IN')}{it.is_damaged ? ' [damaged]' : ''}</span>
+                                    ))}
+                                    {' '}<span style={{fontWeight:700}}>{r.refund_amount > 0 ? `[${r.refund_mode} ₹${r.refund_amount.toLocaleString('en-IN')}${r.adjusted > 0 ? ` + adjusted ₹${r.adjusted.toLocaleString('en-IN')}` : ''}]` : '[Adjusted]'}</span>
+                                  </div>
+                                ))}
+                                <div style={{fontWeight:800,marginTop:3}}>
+                                  Items {p.items.reduce((s, i) => s + (i.quantity || 0), 0)} → {p.items.reduce((s, i) => s + (i.quantity || 0), 0) - p.returned_units}
+                                  {' · '}Net ₹{parseFloat(p.net_total).toLocaleString('en-IN')}
+                                </div>
+                              </div>
+                            )}
                           </>
                         );
                       })()}
                     </td>
                     <td><span className={p.status==='ordered'?'pm-badge-ordered':'pm-badge-received'}>{p.status?.toUpperCase()}</span></td>
-                    <td style={{fontWeight:800,color:'#1e293b'}}>₹{parseFloat(p.grand_total||0).toLocaleString('en-IN')}</td>
+                    <td style={{fontWeight:800,color:'#1e293b'}}>
+                      ₹{parseFloat(p.grand_total||0).toLocaleString('en-IN')}
+                      {p.returned_total > 0 && <>
+                        <div style={{fontSize:'.65rem',color:'#b91c1c',fontWeight:700}}>↩ −₹{parseFloat(p.returned_total).toLocaleString('en-IN')}</div>
+                        <div style={{fontSize:'.7rem',color:'#1e293b',fontWeight:800}} title="Bill total minus the goods returned to the supplier">Net ₹{parseFloat(p.net_total).toLocaleString('en-IN')}</div>
+                      </>}
+                    </td>
                     <td>
                       <div style={{fontSize:'.7rem',color:'#16a34a',fontWeight:700}}>₹{parseFloat(p.total_paid||0).toLocaleString('en-IN')}</div>
                       <div style={{fontSize:'.7rem',color:balance>0?'#b91c1c':'#475569',fontWeight:700}}>Bal:₹{balance.toLocaleString('en-IN')}</div>

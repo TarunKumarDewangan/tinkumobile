@@ -40,7 +40,7 @@ return new class extends Migration
         Schema::create('purchase_return_items', function (Blueprint $table) {
             $table->id();
             $table->foreignId('purchase_return_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('purchase_item_id')->constrained();
+            $table->foreignId('purchase_item_id')->nullable()->constrained()->nullOnDelete();
             $table->foreignId('product_id')->constrained();
             $table->unsignedBigInteger('shop_id');               // shop the units left from
             $table->string('imei', 100)->nullable();             // one row per IMEI unit
