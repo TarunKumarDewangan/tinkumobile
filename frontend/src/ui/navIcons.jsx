@@ -7,7 +7,7 @@ import {
   CalendarClock, PiggyBank, Briefcase, Users, Store, KeyRound, ShieldCheck, History,
   AlertTriangle, Trash2, CalendarCheck, ScanSearch, CopyCheck, Trophy, Target, Send,
   LineChart, PieChart, CalendarRange, BadgePercent, ListChecks, ListPlus, Settings,
-  MessageSquare, Mail, Archive, Home, Menu, Circle, Download,
+  MessageSquare, Mail, Archive, Home, Menu, Circle, Download, Undo2,
 } from 'lucide-react';
 
 const BY_PATH = {
@@ -61,6 +61,7 @@ const BY_PATH = {
   '/reports/set-sales-matrix': CalendarRange,
   '/reports/financer': Landmark,
   '/reports/discounts': BadgePercent,
+  '/purchases/returns': Undo2,
   '/tasks': ListChecks,
   '/tasks/new': ListPlus,
   '/admin/whatsapp-config': MessageSquare,

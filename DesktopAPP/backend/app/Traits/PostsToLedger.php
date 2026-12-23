@@ -98,6 +98,8 @@ trait PostsToLedger
                 return ['SALE', 'SALE_DISCOUNT', 'SALE_FINANCE', 'FINANCE_PENDING'];
             case \App\Models\PurchaseInvoice::class:
                 return ['PURCHASE'];
+            case \App\Models\PurchaseReturn::class:
+                return ['PURCHASE_RETURN'];
             case \App\Models\RepairRequest::class:
                 return ['REPAIR'];
             case \App\Models\AirtelDrop::class:

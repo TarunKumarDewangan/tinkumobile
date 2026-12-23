@@ -86,7 +86,37 @@ class PurchaseInvoiceController extends Controller
             });
         }
 
-        return PurchaseInvoiceResource::collection($query->latest()->paginate($request->per_page ?? 50));
+        $page = $query->latest()->paginate($request->per_page ?? 50);
+        $this->attachReturnedQuantities($page->getCollection());
+        return PurchaseInvoiceResource::collection($page);
+    }
+
+    /** Units sent back to the supplier, per line — shown next to the received count. */
+    private function attachReturnedQuantities($invoices): void
+    {
+        $items = $invoices->flatMap->items;
+        if ($items->isEmpty()) return;
+        $returned = \App\Models\PurchaseReturnItem::whereIn('purchase_item_id', $items->pluck('id'))
+            ->whereHas('purchaseReturn', fn($q) => $q->where('is_cancelled', false))
+            ->selectRaw('purchase_item_id, SUM(quantity) as qty')
+            ->groupBy('purchase_item_id')->pluck('qty', 'purchase_item_id');
+        foreach ($items as $item) $item->setAttribute('returned_quantity', (int) ($returned[$item->id] ?? 0));
+    }
+
+    /**
+     * A bill with goods already sent back can't be edited or deleted — its
+     * lines no longer hold the returned units, so re-saving them would put
+     * stock back that isn't there. Cancel the return(s) first.
+     */
+    private function blockedByReturns(PurchaseInvoice $invoice): ?\Illuminate\Http\JsonResponse
+    {
+        $nos = \App\Models\PurchaseReturn::where('purchase_invoice_id', $invoice->id)
+            ->where('is_cancelled', false)->pluck('return_no');
+        if ($nos->isEmpty()) return null;
+        return response()->json([
+            'message' => 'Goods from this purchase were returned to the supplier (' . $nos->implode(', ')
+                . '). Cancel the return first from Purchase Returns, then edit or delete this bill.',
+        ], 422);
     }
 
     public function store(Request $request)
@@ -345,6 +375,7 @@ class PurchaseInvoiceController extends Controller
         if (!$user->hasFullAccess() && $purchaseInvoice->shop_id !== $user->shop_id) {
             return response()->json(['message' => 'Unauthorized'], 403);
         }
+        if ($blocked = $this->blockedByReturns($purchaseInvoice)) return $blocked;
 
         $this->resolveSupplierId($request);
 
@@ -731,6 +762,7 @@ class PurchaseInvoiceController extends Controller
             return response()->json(['message' => 'Unauthorized'], 403);
         }
         $purchaseInvoice->load('supplier', 'user', 'items.product');
+        $this->attachReturnedQuantities(collect([$purchaseInvoice]));
         foreach ($purchaseInvoice->items as $item) {
             $item->setRelation('invoice', $purchaseInvoice);
             $item->setAttribute('cost_incl_gst', $item->costInclGst());
@@ -744,6 +776,7 @@ class PurchaseInvoiceController extends Controller
         if (! $user->hasFullAccess() && $purchaseInvoice->shop_id !== $user->shop_id) {
             return response()->json(['message' => 'Unauthorized'], 403);
         }
+        if ($blocked = $this->blockedByReturns($purchaseInvoice)) return $blocked;
 
         return DB::transaction(function () use ($purchaseInvoice, $user) {
             // Only reverse stock if it was already received
@@ -764,6 +797,10 @@ class PurchaseInvoiceController extends Controller
             // ON DELETE CASCADE, so purchase_items (which has no soft-delete of its
             // own) would otherwise be left dangling forever, still referencing their
             // product via a real foreign key (the same bug already fixed for sales).
+            // Only cancelled returns can be left here (an active one blocks the
+            // delete above) — they still point at these lines, so they go too.
+            \App\Models\PurchaseReturn::where('purchase_invoice_id', $purchaseInvoice->id)
+                ->where('is_cancelled', true)->get()->each->delete();
             $purchaseInvoice->items()->delete();
             $purchaseInvoice->delete();
             // Audit log

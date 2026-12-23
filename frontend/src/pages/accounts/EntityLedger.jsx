@@ -96,6 +96,8 @@ export default function EntityLedger() {
       navigate(`/repairs/${item.voucher_id}/edit`);
     } else if (item.voucher_type === 'PURCHASE') {
       navigate(`/purchases/${item.voucher_id}`);
+    } else if (item.voucher_type === 'PURCHASE_RETURN') {
+      navigate(`/purchases/returns?open=${item.voucher_id}`);
     } else {
       toast.info(`View details of ${item.voucher_type} is not supported directly.`);
     }

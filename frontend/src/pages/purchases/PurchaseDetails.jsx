@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { Modal, Button } from 'react-bootstrap';
 import InclGstPrice from '../../components/InclGstPrice';
+import PurchaseReturnModal from '../../components/PurchaseReturnModal';
 import api from '../../api/axios';
 import { formatDate } from '../../utils/formatters';
 
@@ -12,6 +13,7 @@ export default function PurchaseDetails() {
   const [purchase, setPurchase] = useState(null);
   const [loading, setLoading]   = useState(true);
   const [receiptModal, setReceiptModal] = useState({ show: false, items: [] });
+  const [showReturn, setShowReturn] = useState(false);
   const [paymentModal, setPaymentModal] = useState({ show: false, amount: 0, notes: '', date: new Date().toISOString().slice(0,10) });
 
   useEffect(() => {
@@ -119,6 +121,9 @@ export default function PurchaseDetails() {
            <button onClick={handlePrint} className="btn btn-dark fw-bold shadow-sm">🖨️ Print Invoice</button>
            {purchase.status === 'ordered' && (
              <button onClick={handleMarkReceived} className="btn btn-success fw-bold shadow-sm">✅ Mark Received</button>
+           )}
+           {purchase.status === 'received' && (
+             <button onClick={() => setShowReturn(true)} className="btn btn-outline-danger fw-bold shadow-sm">↩ Return to Supplier</button>
            )}
            <Link to={`/purchases/${purchase.id}/edit`} className="btn btn-primary fw-bold shadow-sm">✍️ Edit</Link>
         </div>
@@ -253,6 +258,9 @@ export default function PurchaseDetails() {
                         {purchase.status === 'received' && (
                           <div className="d-flex flex-column gap-1 mt-1 no-print" style={{fontSize: '0.65rem'}}>
                             <span className="badge bg-success py-1">RCV: {item.received_quantity || 0}</span>
+                            {item.returned_quantity > 0 && (
+                              <Link to={`/purchases/returns?purchase_invoice_id=${purchase.id}`} className="badge bg-danger-subtle text-danger border border-danger-subtle py-1 text-decoration-none" title="Sent back to the supplier">↩ RETURNED: {item.returned_quantity}</Link>
+                            )}
                             {item.damaged_quantity > 0 && (
                               <span className="badge bg-danger py-1">DMG: {item.damaged_quantity}</span>
                             )}
@@ -397,6 +405,7 @@ export default function PurchaseDetails() {
           <Button variant="primary" className="fw-bold px-4 shadow-sm" onClick={handleAddPayment}>SAVE PAYMENT</Button>
         </Modal.Footer>
       </Modal>
+      <PurchaseReturnModal show={showReturn} invoiceId={purchase.id} onHide={() => setShowReturn(false)} onDone={() => loadPurchase()} />
     </div>
   );
 }

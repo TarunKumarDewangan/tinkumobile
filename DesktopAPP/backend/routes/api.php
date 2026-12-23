@@ -135,6 +135,12 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ShopScope::class])->grou
     ]);
     Route::post('/purchase-invoices/{purchaseInvoice}/receive', [PurchaseInvoiceController::class, 'markReceived']);
     Route::post('/purchase-invoices/{purchaseInvoice}/add-payment', [PurchaseInvoiceController::class, 'addPayment']);
+    // Purchase returns (goods sent back to the supplier)
+    Route::get('purchase-returns', [\App\Http\Controllers\Api\PurchaseReturnController::class, 'index']);
+    Route::get('purchase-returns/{purchaseReturn}', [\App\Http\Controllers\Api\PurchaseReturnController::class, 'show']);
+    Route::post('purchase-returns/{purchaseReturn}/cancel', [\App\Http\Controllers\Api\PurchaseReturnController::class, 'cancel'])->middleware('pin');
+    Route::get('purchase-invoices/{purchaseInvoice}/returnable', [\App\Http\Controllers\Api\PurchaseReturnController::class, 'returnable']);
+    Route::post('purchase-invoices/{purchaseInvoice}/returns', [\App\Http\Controllers\Api\PurchaseReturnController::class, 'store'])->middleware('pin');
 
     // Sales
     Route::get('sale-invoices/backup', [SaleInvoiceController::class, 'backup']);

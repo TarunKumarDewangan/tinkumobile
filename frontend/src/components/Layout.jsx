@@ -34,6 +34,7 @@ const NAV = [
     dropdown: true,
     children: [
         { to: '/purchases?category_group=master', icon: '🛒', label: 'Master Purchase', perm: 'view_purchases' },
+        { to: '/purchases/returns',               icon: '↩️', label: 'Purchase Returns', perm: 'view_purchases' },
         { to: '/sales?category_group=master',     icon: '🧾', label: 'Master Sales',    perm: 'view_sales' },
     ]
   },
@@ -114,6 +115,7 @@ const NAV = [
         { to: '/reports/set-sales-matrix', icon: '📅', label: 'Set Sales Matrix',  perm: 'view_reports' },
         { to: '/reports/financer',         icon: '🏦', label: 'Financer Report',   perm: 'view_reports' },
         { to: '/reports/discounts',        icon: '🏷️', label: 'Discounts Given',  perm: 'view_reports' },
+        { to: '/purchases/returns',        icon: '↩️', label: 'Purchase Returns', perm: 'view_reports' },
     ]
   },
 

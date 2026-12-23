@@ -8,6 +8,7 @@ import api from '../../api/axios';
 import { formatDate } from '../../utils/formatters';
 import { useAuth } from '../../contexts/AuthContext';
 import DataBackupModal from '../../components/DataBackupModal';
+import PurchaseReturnModal from '../../components/PurchaseReturnModal';
 
 export default function Purchases() {
   const [searchParams] = useSearchParams();
@@ -16,6 +17,7 @@ export default function Purchases() {
   const [loading, setLoading]     = useState(true);
   const [confirmModal, setConfirmModal] = useState({ show: false, id: null, type: '' });
   const [receiptModal, setReceiptModal] = useState({ show: false, invoice: null, items: [] });
+  const [returnModal, setReturnModal] = useState({ show: false, id: null });
   const [suppliers, setSuppliers] = useState([]);
   const { isOwner } = useAuth();
   
@@ -317,6 +319,7 @@ export default function Purchases() {
           <button onClick={() => setShowBackupModal(true)} className="pm-new-btn" style={{background: 'linear-gradient(135deg, #1e293b, #334155)'}}>
             📥 Backup / Restore
           </button>
+          <Link to="/purchases/returns" className="pm-new-btn" style={{background: 'linear-gradient(135deg, #7f1d1d, #b91c1c)'}}>↩ Purchase Returns</Link>
           <Link to={category_group === 'master' ? '/purchases/new-master' : (category_group && category_group !== 'master' ? `/purchases/new?category_group=${category_group}` : '/purchases/new?category_group=new_mobile')} className="pm-new-btn">+ New Purchase</Link>
         </div>
       </div>
@@ -481,6 +484,7 @@ export default function Purchases() {
                                   {p.status==='received' && <>
                                     <span style={{color:'#16a34a',fontSize:'.6rem',fontWeight:700}}>✔{item.received_quantity||0}</span>
                                     {item.damaged_quantity>0 && <span style={{color:'#b91c1c',fontSize:'.6rem',fontWeight:700}}>✖{item.damaged_quantity}</span>}
+                                    {item.returned_quantity>0 && <span title="Sent back to the supplier" style={{color:'#b91c1c',background:'#fef2f2',border:'1px solid #fecaca',fontSize:'.6rem',fontWeight:700,padding:'0 4px',borderRadius:4}}>↩ returned {item.returned_quantity}</span>}
                                   </>}
                                 </div>
                                 {/* Row 2: Config */}
@@ -519,6 +523,9 @@ export default function Purchases() {
                         )}
                         <Link to={category_group === 'master' ? `/purchases/${p.id}/edit-master` : (category_group ? `/purchases/${p.id}/edit?category_group=${category_group}` : `/purchases/${p.id}/edit`)} className="pm-act-btn">Edit</Link>
                         <Link to={category_group ? `/purchases/${p.id}?category_group=${category_group}` : `/purchases/${p.id}`} className="pm-act-btn">View</Link>
+                        {p.status==='received' && (
+                          <button onClick={() => setReturnModal({ show: true, id: p.id })} className="pm-act-btn" style={{color:'#b91c1c',borderColor:'#fecaca'}} title="Send some or all items back to the supplier">↩ Return</button>
+                        )}
                         <button onClick={() => handleDelete(p.id)} className="pm-act-btn" style={{color:'#b91c1c',borderColor:'#fca5a5'}}>Del</button>
                       </div>
                     </td>
@@ -814,6 +821,13 @@ export default function Purchases() {
           </Button>
         </Modal.Footer>
       </Modal>
+
+      <PurchaseReturnModal
+        show={returnModal.show}
+        invoiceId={returnModal.id}
+        onHide={() => setReturnModal({ show: false, id: null })}
+        onDone={() => loadPurchases()}
+      />
 
       {/* Receipt Modal */}
       <Modal show={receiptModal.show} onHide={() => setReceiptModal({show:false,invoice:null,items:[]})} centered size="lg">

@@ -5,6 +5,7 @@ const LABELS = {
   SHOP_FINANCE_INTEREST: 'Shop Processing Fee',
   RECHARGE_PURCHASE: 'RECHARGE PURCHASE',
   RECHARGE_SALE: 'RECHARGE SALE',
+  PURCHASE_RETURN: 'PURCHASE RETURN',
 };
 
 export const voucherTypeLabel = (type) => LABELS[type] ?? type;

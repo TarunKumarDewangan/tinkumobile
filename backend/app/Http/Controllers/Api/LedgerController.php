@@ -107,6 +107,7 @@ class LedgerController extends Controller
             'SALE' => \App\Models\SaleInvoice::class, 'PURCHASE' => \App\Models\PurchaseInvoice::class,
             'REPAIR' => \App\Models\RepairRequest::class, 'RECHARGE_SALE' => \App\Models\RechargeSale::class,
             'RECHARGE_PURCHASE' => \App\Models\RechargePurchase::class,
+            'PURCHASE_RETURN' => \App\Models\PurchaseReturn::class,
         ];
         $txDocs = [
             'App\\Models\\SaleInvoice' => \App\Models\SaleInvoice::class, 'sale' => \App\Models\SaleInvoice::class,
@@ -114,6 +115,7 @@ class LedgerController extends Controller
             'App\\Models\\RepairRequest' => \App\Models\RepairRequest::class, 'repair' => \App\Models\RepairRequest::class,
             'App\\Models\\RechargeSale' => \App\Models\RechargeSale::class,
             'App\\Models\\RechargePurchase' => \App\Models\RechargePurchase::class,
+            'App\\Models\\PurchaseReturn' => \App\Models\PurchaseReturn::class,
         ];
 
         $keyOf = function ($l) use ($txs, $originals, $docTypes, $txDocs) {
@@ -161,6 +163,7 @@ class LedgerController extends Controller
             'RECHARGE_SALE'     => [[\App\Models\RechargeSale::class], 'IN'],
             'PURCHASE'          => [[\App\Models\PurchaseInvoice::class, 'purchase'], 'OUT'],
             'RECHARGE_PURCHASE' => [[\App\Models\RechargePurchase::class], 'OUT'],
+            'PURCHASE_RETURN'   => [[\App\Models\PurchaseReturn::class], 'IN'],
         ];
         $result = [];
         foreach ($docs as $vType => [$entityTypes, $direction]) {
@@ -211,6 +214,14 @@ class LedgerController extends Controller
                     $gap = (float) $bill->total_paid - array_sum($m);
                     if ($gap > 0.004) $m['ADJUSTED'] = $gap;
                     $result["PURCHASE:{$bill->id}"] = $m;
+                }
+            } elseif ($vType === 'PURCHASE_RETURN') {
+                // What the supplier didn't pay back was settled in their account.
+                foreach (\App\Models\PurchaseReturn::whereIn('id', $ids)->get(['id', 'total_amount']) as $ret) {
+                    $m = $result["PURCHASE_RETURN:{$ret->id}"] ?: [];
+                    $gap = (float) $ret->total_amount - array_sum($m);
+                    if ($gap > 0.004) $m['ADJUSTED'] = $gap;
+                    $result["PURCHASE_RETURN:{$ret->id}"] = $m;
                 }
             }
         }
@@ -359,6 +370,8 @@ class LedgerController extends Controller
                     return [\App\Models\RechargeSale::class, $ledger->voucher_id];
                 case 'RECHARGE_PURCHASE':
                     return [\App\Models\RechargePurchase::class, $ledger->voucher_id];
+                case 'PURCHASE_RETURN':
+                    return [\App\Models\PurchaseReturn::class, $ledger->voucher_id];
                 case 'RECEIPT':
                 case 'PAYMENT':
                     $tx = $transactions[$ledger->voucher_id] ?? null;
@@ -392,7 +405,7 @@ class LedgerController extends Controller
                 ? ($transactions[$ledger->voucher_id]->category ?? null)
                 : null;
             $rank = match (true) {
-                in_array($ledger->voucher_type, ['SALE', 'PURCHASE', 'REPAIR', 'FINANCE_PENDING', 'RECHARGE_SALE', 'RECHARGE_PURCHASE']),
+                in_array($ledger->voucher_type, ['SALE', 'PURCHASE', 'PURCHASE_RETURN', 'REPAIR', 'FINANCE_PENDING', 'RECHARGE_SALE', 'RECHARGE_PURCHASE']),
                 $category === 'OLD_MOBILE_PURCHASE'          => 0,
                 $category === 'OLD_MOBILE_PURCHASE_PAYMENT'  => 1,
                 $category === 'OLD_MOBILE_EXCHANGE'          => 2,

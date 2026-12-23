@@ -24,6 +24,7 @@ const Purchases = lazy(() => import('./pages/purchases/Purchases'));
 const PurchaseForm = lazy(() => import('./pages/purchases/PurchaseForm'));
 const MasterPurchaseForm = lazy(() => import('./pages/purchases/MasterPurchaseForm'));
 const PurchaseDetails = lazy(() => import('./pages/purchases/PurchaseDetails'));
+const PurchaseReturns = lazy(() => import('./pages/purchases/PurchaseReturns'));
 const Sales = lazy(() => import('./pages/sales/Sales'));
 const SaleForm = lazy(() => import('./pages/sales/SaleForm'));
 const MasterSaleForm = lazy(() => import('./pages/sales/MasterSaleForm'));
@@ -158,6 +159,7 @@ function AppRoutes() {
           <Route path="purchases" element={<Purchases />} />
           <Route path="purchases/new" element={<PurchaseForm />} />
           <Route path="purchases/new-master" element={<MasterPurchaseForm />} />
+          <Route path="purchases/returns" element={<PurchaseReturns />} />
           <Route path="purchases/:id/edit" element={<PurchaseForm />} />
           <Route path="purchases/:id/edit-master" element={<MasterPurchaseForm />} />
           <Route path="purchases/:id" element={<PurchaseDetails />} />
