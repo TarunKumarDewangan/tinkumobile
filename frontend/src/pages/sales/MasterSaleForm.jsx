@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import { useNavigate, useParams, useSearchParams, useLocation } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { Modal, Button } from 'react-bootstrap';
@@ -6,6 +6,9 @@ import debounce from 'lodash/debounce';
 import api from '../../api/axios';
 import { useAuth } from '../../contexts/AuthContext';
 import { isAssetEntityType } from '../../utils/assetEntityTypes';
+import OldMobilePurchaseModal from '../../components/OldMobilePurchaseModal';
+// full 2nd-hand form (with customer pick) — loaded only when opened
+const OldMobilePurchaseForm = lazy(() => import('../OldMobilePurchaseForm'));
 
 // Simple UUID v4 generator for idempotency
 function generateIdempotencyKey() {
@@ -112,6 +115,9 @@ export default function MasterSaleForm() {
     []
   );
   const [selectedCustomer, setSelectedCustomer] = useState(null);
+  // 2nd-hand phone bought from / exchanged by the customer: 'customer' =
+  // the chosen customer is locked in; 'full' = no customer yet, pick one there
+  const [oldPhoneModal, setOldPhoneModal] = useState(null);
   const [promiseDate, setPromiseDate] = useState('');
   const [priceMode, setPriceMode] = useState('RETAIL');
   const [showCustModal, setShowCustModal] = useState(false);
@@ -939,6 +945,14 @@ export default function MasterSaleForm() {
                                 />
                                 <button type="button" className="btn btn-primary fw-bold" onClick={() => setShowCustModal(true)} title="Add New Customer">+</button>
                             </div>
+                            <button
+                                type="button"
+                                className="btn btn-outline-success btn-sm fw-bold w-100 py-2 mt-2"
+                                onClick={() => setOldPhoneModal(form.customer_id ? 'customer' : 'full')}
+                                title="Buy an old / 2nd hand phone from the customer — as exchange credit for this sale, or paid out"
+                            >
+                                📲 {form.customer_id ? 'RECORD OLD PHONE PURCHASE / EXCHANGE FROM THIS CUSTOMER' : '2ND HAND PURCHASE / EXCHANGE (old phone le rahe ho?)'}
+                            </button>
                             {customerSearch && !form.customer_id && filteredCustomers.length > 0 && (
                                 <div className="list-group shadow-sm mt-1 position-absolute w-100 z-3 border" style={{ maxWidth: '95%' }}>
                                     {filteredCustomers.slice(0, 5).map(c => (
@@ -1666,6 +1680,45 @@ export default function MasterSaleForm() {
       </form>
 
       {/* Mini Modal: Add Customer -> Using Entity Add Modal */}
+      <OldMobilePurchaseModal
+          show={oldPhoneModal === 'customer'}
+          onHide={() => setOldPhoneModal(null)}
+          shopId={form.shop_id}
+          customerId={form.customer_id}
+          customerName={selectedCustomer?.name}
+          purchaseDate={form.sale_date}
+          onSaved={() => selectedCustomer && handleSelectCustomer(selectedCustomer)}
+      />
+
+      <Modal show={oldPhoneModal === 'full'} onHide={() => setOldPhoneModal(null)} size="xl" fullscreen="lg-down" backdrop="static" scrollable>
+          <Modal.Header closeButton>
+              <Modal.Title className="fw-bold fs-5">📲 2nd Hand Purchase / Exchange</Modal.Title>
+          </Modal.Header>
+          <Modal.Body className="bg-light">
+              {oldPhoneModal === 'full' && (
+                  <Suspense fallback={<div className="text-center py-5"><div className="spinner-border spinner-border-sm" /></div>}>
+                      <OldMobilePurchaseForm
+                          inModal
+                          onClose={() => setOldPhoneModal(null)}
+                          onSaved={async (customerId) => {
+                              setOldPhoneModal(null);
+                              if (!customerId) return;
+                              // pick the seller as this sale's customer, so the exchange credit is ready to use
+                              try {
+                                  const res = await api.get(`/customers/${customerId}`);
+                                  const c = res.data?.data ?? res.data;
+                                  if (c?.id) {
+                                      handleSelectCustomer(c);
+                                      toast.info(`Customer ${c.name} selected for this sale`);
+                                  }
+                              } catch { /* customer can still be picked by hand */ }
+                          }}
+                      />
+                  </Suspense>
+              )}
+          </Modal.Body>
+      </Modal>
+
       <Modal show={showCustModal} onHide={() => setShowCustModal(false)} centered className="text-uppercase modal-dialog-scrollable">
         <Modal.Header closeButton className="bg-primary text-white">
           <Modal.Title className="fw-bold text-uppercase" style={{ fontSize: '1rem' }}>New Entity</Modal.Title>

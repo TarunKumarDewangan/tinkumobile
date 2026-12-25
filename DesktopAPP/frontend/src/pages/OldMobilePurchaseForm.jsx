@@ -9,8 +9,9 @@ import { buildModeOptions } from '../utils/paymentSplit';
 import { isAssetEntityType } from '../utils/assetEntityTypes';
 
 /**
- * Also opened as a pop-up from Master Purchase (inModal): then Cancel calls
- * onClose and a save calls onSaved instead of going to the Old Mobiles page.
+ * Also opened as a pop-up from Master Purchase / Master Sale (inModal): then
+ * Cancel calls onClose and a save calls onSaved(customerId) instead of going
+ * to the Old Mobiles page.
  */
 export default function OldMobilePurchaseForm({ inModal = false, onClose, onSaved } = {}) {
   const { user, isOwner, hasFullAccess } = useAuth();
@@ -172,7 +173,7 @@ export default function OldMobilePurchaseForm({ inModal = false, onClose, onSave
   const submitPurchase = async (exchangeCreditMode) => {
     setSaving(true);
     try {
-      await api.post('/old-mobiles/bulk', {
+      const res = await api.post('/old-mobiles/bulk', {
         ...form,
         is_exchange: form.is_exchange ? 1 : 0,
         exchange_credit_mode: form.is_exchange ? exchangeCreditMode : undefined,
@@ -188,7 +189,8 @@ export default function OldMobilePurchaseForm({ inModal = false, onClose, onSave
         })),
       });
       toast.success(devices.length > 1 ? `${devices.length} old mobile purchases recorded successfully!` : 'Old mobile purchase recorded successfully!');
-      if (inModal) onSaved?.(); else routerNavigate('/old-mobiles');
+      // the caller gets the seller, e.g. to pick them as the sale's customer
+      if (inModal) onSaved?.(res.data?.[0]?.customer_id || form.customer_id || null); else routerNavigate('/old-mobiles');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Error recording old mobile purchase');
     } finally {
