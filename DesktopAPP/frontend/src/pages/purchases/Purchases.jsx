@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import pinGate from '../../utils/pinGate';
 import { toast } from 'react-toastify';
@@ -9,6 +9,8 @@ import { formatDate } from '../../utils/formatters';
 import { useAuth } from '../../contexts/AuthContext';
 import DataBackupModal from '../../components/DataBackupModal';
 import PurchaseReturnModal from '../../components/PurchaseReturnModal';
+// loaded only when the 2nd-hand pop-up is opened
+const OldMobilePurchaseForm = lazy(() => import('../OldMobilePurchaseForm'));
 
 export default function Purchases() {
   const [searchParams] = useSearchParams();
@@ -18,6 +20,7 @@ export default function Purchases() {
   const [confirmModal, setConfirmModal] = useState({ show: false, id: null, type: '' });
   const [receiptModal, setReceiptModal] = useState({ show: false, invoice: null, items: [] });
   const [returnModal, setReturnModal] = useState({ show: false, id: null });
+  const [showOldPurchase, setShowOldPurchase] = useState(false);
   const [suppliers, setSuppliers] = useState([]);
   const { isOwner } = useAuth();
   
@@ -315,11 +318,16 @@ export default function Purchases() {
           <h2>{category_group === 'master' ? '📊 Master Purchases Manager' : (category_group === 'other' ? '🗃️ Other Products Manager' : '📱 New Mobiles Manager')}</h2>
           <p>{category_group === 'master' ? 'ALL CATEGORIES · INVENTORY · STOCK TRACKING' : (category_group === 'other' ? 'ACCESSORIES & SIMS · INVENTORY · STOCK' : 'PURCHASES · INVENTORY · STOCK TRACKING')}</p>
         </div>
-        <div className="d-flex gap-2">
+        <div className="d-flex gap-2 flex-wrap justify-content-end">
           <button onClick={() => setShowBackupModal(true)} className="pm-new-btn" style={{background: 'linear-gradient(135deg, #1e293b, #334155)'}}>
             📥 Backup / Restore
           </button>
           <Link to="/purchases/returns" className="pm-new-btn" style={{background: 'linear-gradient(135deg, #7f1d1d, #b91c1c)'}}>↩ Purchase Returns</Link>
+          {category_group === 'master' && (
+            <button type="button" onClick={() => setShowOldPurchase(true)} className="pm-new-btn" style={{background: 'linear-gradient(135deg, #065f46, #059669)'}} title="Buy or exchange an old / 2nd hand phone from a customer">
+              📲 2nd Hand Purchase
+            </button>
+          )}
           <Link to={category_group === 'master' ? '/purchases/new-master' : (category_group && category_group !== 'master' ? `/purchases/new?category_group=${category_group}` : '/purchases/new?category_group=new_mobile')} className="pm-new-btn">+ New Purchase</Link>
         </div>
       </div>
@@ -849,6 +857,26 @@ export default function Purchases() {
             {confirmModal.type==='delete'?'Yes, Delete':'Confirm Receive'}
           </Button>
         </Modal.Footer>
+      </Modal>
+
+      <Modal show={showOldPurchase} onHide={() => setShowOldPurchase(false)} size="xl" fullscreen="lg-down" backdrop="static" scrollable>
+        <Modal.Header closeButton>
+          <Modal.Title className="fw-bold fs-5">📲 2nd Hand Purchase / Exchange</Modal.Title>
+        </Modal.Header>
+        <Modal.Body className="bg-light">
+          {showOldPurchase && (
+            <Suspense fallback={<div className="text-center py-5"><div className="spinner-border spinner-border-sm" /></div>}>
+              <OldMobilePurchaseForm
+                inModal
+                onClose={() => setShowOldPurchase(false)}
+                onSaved={() => setShowOldPurchase(false)}
+              />
+            </Suspense>
+          )}
+          <div className="text-center small text-muted mt-3">
+            Saved phones appear in <Link to="/old-mobiles" onClick={() => setShowOldPurchase(false)}>Old/2nd Mobile → Purchase</Link> and in <Link to="/old-mobiles/stocks" onClick={() => setShowOldPurchase(false)}>2nd Stocks</Link>.
+          </div>
+        </Modal.Body>
       </Modal>
 
       <PurchaseReturnModal

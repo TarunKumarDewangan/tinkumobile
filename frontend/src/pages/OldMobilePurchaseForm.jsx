@@ -8,9 +8,14 @@ import { useAuth } from '../contexts/AuthContext';
 import { buildModeOptions } from '../utils/paymentSplit';
 import { isAssetEntityType } from '../utils/assetEntityTypes';
 
-export default function OldMobilePurchaseForm() {
+/**
+ * Also opened as a pop-up from Master Purchase (inModal): then Cancel calls
+ * onClose and a save calls onSaved instead of going to the Old Mobiles page.
+ */
+export default function OldMobilePurchaseForm({ inModal = false, onClose, onSaved } = {}) {
   const { user, isOwner, hasFullAccess } = useAuth();
-  const navigate = useNavigate();
+  const routerNavigate = useNavigate();
+  const leave = () => (inModal ? onClose?.() : routerNavigate('/old-mobiles'));
 
   const emptyDevice = () => ({
     model_name: '', imei: '', ram: '', storage: '', color: '',
@@ -183,7 +188,7 @@ export default function OldMobilePurchaseForm() {
         })),
       });
       toast.success(devices.length > 1 ? `${devices.length} old mobile purchases recorded successfully!` : 'Old mobile purchase recorded successfully!');
-      navigate('/old-mobiles');
+      if (inModal) onSaved?.(); else routerNavigate('/old-mobiles');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Error recording old mobile purchase');
     } finally {
@@ -233,14 +238,16 @@ export default function OldMobilePurchaseForm() {
   };
 
   return (
-    <div className="container-fluid px-4 py-4">
+    <div className={inModal ? 'px-1' : 'container-fluid px-4 py-4'}>
+      {!inModal && (
       <div className="mb-4">
-        <button type="button" className="btn btn-sm btn-outline-secondary fw-bold mb-2" onClick={() => navigate('/old-mobiles')}>← Back</button>
+        <button type="button" className="btn btn-sm btn-outline-secondary fw-bold mb-2" onClick={leave}>← Back</button>
         <h2 className="text-dark d-flex align-items-center gap-2">
           <span>📲</span> Record Old Mobile Purchase / Exchange
         </h2>
         <p className="text-muted">Enter details of the old mobile purchased or exchanged from the customer.</p>
       </div>
+      )}
 
       <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className="row g-4">
         {/* Left Side: General Info & Customer */}
@@ -586,7 +593,7 @@ export default function OldMobilePurchaseForm() {
             <div className="d-flex justify-content-end gap-3">
               <button
                 type="button"
-                onClick={() => navigate('/old-mobiles')}
+                onClick={leave}
                 className="btn btn-outline-secondary px-4 py-2 rounded-pill hover-scale"
                 disabled={saving}
               >
