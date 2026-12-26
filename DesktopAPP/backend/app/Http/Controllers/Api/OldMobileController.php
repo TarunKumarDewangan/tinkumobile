@@ -79,18 +79,47 @@ class OldMobileController extends Controller
             ]);
         }
 
-        if ($cashAmount <= 0 || $purchase->pay_later) return;
+        // Pay Later can still carry a part paid on the spot (paid_now_amount):
+        // only that much leaves the till now, the rest stays payable.
+        $payNow = self::payNowAmount($purchase->pay_later, $cashAmount, $purchase->paid_now_amount);
+        if ($payNow <= 0) return;
 
+        $sellerName = $purchase->customer->name ?? 'Customer';
         $this->transactionService->recordForModel($purchase, [
             'type'             => 'OUT',
             'category'         => 'OLD_MOBILE_PURCHASE_PAYMENT',
-            'amount'           => $cashAmount,
+            'amount'           => $payNow,
             'payment_mode'     => $data['payment_mode'] ?? 'CASH',
             'payment_lines'    => $data['payment_lines'] ?? null,
-            'description'      => "Cash paid for old mobile purchase: {$purchase->model_name} from " . ($purchase->customer->name ?? 'Customer'),
+            'description'      => $purchase->pay_later
+                ? "Part paid now for old mobile purchase: {$purchase->model_name} from {$sellerName} (₹" . number_format($cashAmount - $payNow, 2) . " still to pay)"
+                : "Cash paid for old mobile purchase: {$purchase->model_name} from {$sellerName}",
             'transaction_date' => $purchase->purchase_date,
             'shop_id'          => $purchase->shop_id,
         ]);
+    }
+
+    /** What actually leaves the till at purchase time for this much cash due. */
+    private static function payNowAmount($payLater, float $cashAmount, $paidNow): float
+    {
+        if ($cashAmount <= 0) return 0;
+        if (!$payLater) return $cashAmount;
+        return round(max(0, min((float) ($paidNow ?? 0), $cashAmount)), 2);
+    }
+
+    /**
+     * Pay Later's part-paid-now amount must be under what's due — paying it
+     * all means it isn't Pay Later. Returns an error message, or null.
+     */
+    private static function paidNowError(array $data, float $cashAmount): ?string
+    {
+        $paidNow = (float) ($data['paid_now_amount'] ?? 0);
+        if ($paidNow <= 0) return null;
+        if (!($data['pay_later'] ?? false)) return null;
+        if ($paidNow >= $cashAmount - 0.001) {
+            return 'Paid now (₹' . number_format($paidNow, 2) . ') must be less than the total ₹' . number_format($cashAmount, 2) . ' — if the full amount is paid, turn Pay Later off.';
+        }
+        return null;
     }
 
     /**
@@ -260,6 +289,8 @@ class OldMobileController extends Controller
             // Only meaningful when is_exchange is true — how much of
             // purchase_price is credited; the rest is paid as cash now.
             'exchange_credit_amount' => 'nullable|numeric|min:0.01|lte:purchase_price',
+            // Pay Later only: part of the price handed over right now.
+            'paid_now_amount' => 'nullable|numeric|min:0',
         ]);
 
         if (!$data['customer_id'] && !$data['customer_phone']) {
@@ -276,8 +307,11 @@ class OldMobileController extends Controller
         // exchange_credit_amount) still has a cash remainder that must be checked.
         $creditAmount = ($data['is_exchange'] ?? false) ? (float) ($data['exchange_credit_amount'] ?? $data['purchase_price']) : 0;
         $cashAmount = (float) $data['purchase_price'] - $creditAmount;
-        $paysNow = !($data['pay_later'] ?? false) && $cashAmount > 0;
-        if ($paysNow && !\App\Services\TransactionService::paymentLinesSumMatches($data['payment_lines'] ?? null, $cashAmount)) {
+        if ($err = self::paidNowError($data, $cashAmount)) {
+            return response()->json(['message' => $err], 422);
+        }
+        $payNow = self::payNowAmount($data['pay_later'] ?? false, $cashAmount, $data['paid_now_amount'] ?? null);
+        if ($payNow > 0 && !\App\Services\TransactionService::paymentLinesSumMatches($data['payment_lines'] ?? null, $payNow)) {
             return response()->json(['message' => 'Split payment lines must add up to the cash amount paid'], 422);
         }
 
@@ -295,6 +329,8 @@ class OldMobileController extends Controller
         $data['user_id'] = $user->id;
         $data['exchange_credit_mode'] = ($data['is_exchange'] ?? false) ? ($data['exchange_credit_mode'] ?? 'adjust') : null;
         $data['exchange_credit_amount'] = ($data['is_exchange'] ?? false) ? ($data['exchange_credit_amount'] ?? null) : null;
+        $data['paid_now_amount'] = (($data['pay_later'] ?? false) && (float) ($data['paid_now_amount'] ?? 0) > 0)
+            ? round((float) $data['paid_now_amount'], 2) : null;
 
         return DB::transaction(function () use ($data, $user) {
             $purchase = OldMobilePurchase::create($data);
@@ -375,6 +411,9 @@ class OldMobileController extends Controller
             // device's purchase_price is credited; the rest is cash now.
             'items.*.exchange_credit_amount' => 'nullable|numeric|min:0.01|lte:items.*.purchase_price',
             'payment_mode'   => 'nullable|string',
+            // Pay Later only: the part of the whole visit's total handed over
+            // right now. Spread over the devices in order; the rest stays due.
+            'paid_now_amount' => 'nullable|numeric|min:0',
         ]);
 
         if (!$data['customer_id'] && !$data['customer_phone']) {
@@ -384,6 +423,12 @@ class OldMobileController extends Controller
         if (($data['is_exchange'] ?? false) && ($data['pay_later'] ?? false)) {
             return response()->json(['message' => 'Choose either Exchange Credit or Pay Later, not both.'], 422);
         }
+
+        $batchTotal = array_sum(array_map(fn ($i) => (float) $i['purchase_price'], $data['items']));
+        if ($err = self::paidNowError($data, $batchTotal)) {
+            return response()->json(['message' => $err], 422);
+        }
+        $paidNowLeft = ($data['pay_later'] ?? false) ? round((float) ($data['paid_now_amount'] ?? 0), 2) : 0;
 
         // Check every IMEI up front, both against existing products AND against
         // each other within this same batch — otherwise a duplicate only surfaces
@@ -415,11 +460,13 @@ class OldMobileController extends Controller
         // original single-purchase flow, so leave it ungrouped like those.
         $batchId = count($data['items']) > 1 ? (string) \Illuminate\Support\Str::uuid() : null;
 
-        return DB::transaction(function () use ($data, $user, $customerId, $shopId, $isExchange, $payLater, $exchangeCreditMode, $categoryId, $batchId) {
+        return DB::transaction(function () use ($data, $user, $customerId, $shopId, $isExchange, $payLater, $exchangeCreditMode, $categoryId, $batchId, $paidNowLeft) {
             $created = [];
             $totalAmount = 0;
 
             foreach ($data['items'] as $item) {
+                $paidNowHere = min($paidNowLeft, (float) $item['purchase_price']);
+                $paidNowLeft = round($paidNowLeft - $paidNowHere, 2);
                 $purchase = OldMobilePurchase::create([
                     'customer_id'    => $customerId,
                     'shop_id'        => $shopId,
@@ -433,6 +480,7 @@ class OldMobileController extends Controller
                     'exchange_credit_mode' => $exchangeCreditMode,
                     'exchange_credit_amount' => $isExchange ? ($item['exchange_credit_amount'] ?? null) : null,
                     'pay_later'      => $payLater,
+                    'paid_now_amount' => $paidNowHere > 0 ? $paidNowHere : null,
                     'ram'            => $item['ram'] ?? null,
                     'storage'        => $item['storage'] ?? null,
                     'color'          => $item['color'] ?? null,
@@ -536,6 +584,8 @@ class OldMobileController extends Controller
             'payment_lines.*.payment_mode' => 'required_with:payment_lines|string',
             'payment_lines.*.amount'       => 'required_with:payment_lines|numeric|min:0.01',
             'exchange_credit_amount' => 'nullable|numeric|min:0.01|lte:purchase_price',
+            // Pay Later only: part of the price handed over right now.
+            'paid_now_amount' => 'nullable|numeric|min:0',
         ]);
 
         if (!$data['customer_id'] && !$data['customer_phone']) {
@@ -548,8 +598,11 @@ class OldMobileController extends Controller
 
         $creditAmount = ($data['is_exchange'] ?? false) ? (float) ($data['exchange_credit_amount'] ?? $data['purchase_price']) : 0;
         $cashAmount = (float) $data['purchase_price'] - $creditAmount;
-        $paysNow = !($data['pay_later'] ?? false) && $cashAmount > 0;
-        if ($paysNow && !\App\Services\TransactionService::paymentLinesSumMatches($data['payment_lines'] ?? null, $cashAmount)) {
+        if ($err = self::paidNowError($data, $cashAmount)) {
+            return response()->json(['message' => $err], 422);
+        }
+        $payNow = self::payNowAmount($data['pay_later'] ?? false, $cashAmount, $data['paid_now_amount'] ?? null);
+        if ($payNow > 0 && !\App\Services\TransactionService::paymentLinesSumMatches($data['payment_lines'] ?? null, $payNow)) {
             return response()->json(['message' => 'Split payment lines must add up to the cash amount paid'], 422);
         }
 
@@ -574,6 +627,8 @@ class OldMobileController extends Controller
         $data['customer_id'] = $data['customer_id'] ?? $this->syncCustomer($data, 'OLD MOBILE PURCHASE');
         $data['exchange_credit_mode'] = ($data['is_exchange'] ?? false) ? ($data['exchange_credit_mode'] ?? 'adjust') : null;
         $data['exchange_credit_amount'] = ($data['is_exchange'] ?? false) ? ($data['exchange_credit_amount'] ?? null) : null;
+        $data['paid_now_amount'] = (($data['pay_later'] ?? false) && (float) ($data['paid_now_amount'] ?? 0) > 0)
+            ? round((float) $data['paid_now_amount'], 2) : null;
 
         // If the previous version of this purchase reserved wallet credit,
         // reverse that first — otherwise editing it (e.g. changing the price,

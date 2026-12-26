@@ -11,6 +11,20 @@ import { isAssetEntityType } from '../utils/assetEntityTypes';
 
 const BASE_MODES = ['CASH', 'PHONEPE', 'GPAY', 'UPI', 'BANK / NEFT'];
 
+// Pay Later with part paid on the spot: "Paid ₹X · Due ₹Y" under the badge.
+function PartPaidNote({ item }) {
+  const paid = parseFloat(item?.paid_now_amount) || 0;
+  if (paid <= 0) return null;
+  const due = Math.max(0, (parseFloat(item.purchase_price) || 0) - paid);
+  return (
+    <div className="small fw-semibold mt-1">
+      <span className="text-success">Paid ₹{paid.toLocaleString('en-IN')}</span>
+      {' · '}
+      <span className="text-danger">Due ₹{due.toLocaleString('en-IN')}</span>
+    </div>
+  );
+}
+
 const emptyFilters = { search: '', model_name: '', imei: '', from: '', to: '', type: '' };
 
 export default function OldMobiles() {
@@ -32,6 +46,7 @@ export default function OldMobiles() {
     selling_price: '',
     is_exchange: true,
     pay_later: false,
+    paid_now_amount: '', // Pay Later: part handed over at purchase time
     exchange_credit_amount: '',
     payment_mode: 'CASH',
     ram: '',
@@ -66,9 +81,10 @@ export default function OldMobiles() {
   }, []);
 
   // Cash paid now on this purchase: full price for a cash payout, or the part
-  // of the price not covered by exchange credit; nothing for Pay Later.
+  // of the price not covered by exchange credit; for Pay Later, only the part
+  // handed over on the spot (if any).
   const editCashAmount = (() => {
-    if (editForm.pay_later) return 0;
+    if (editForm.pay_later) return Math.max(0, parseFloat(editForm.paid_now_amount) || 0);
     const price = parseFloat(editForm.purchase_price) || 0;
     if (!editForm.is_exchange) return price;
     const credit = editForm.exchange_credit_amount !== '' ? (parseFloat(editForm.exchange_credit_amount) || 0) : price;
@@ -130,6 +146,7 @@ export default function OldMobiles() {
       selling_price: item.selling_price || '',
       is_exchange: item.is_exchange ?? true,
       pay_later: item.pay_later ?? false,
+      paid_now_amount: item.paid_now_amount && parseFloat(item.paid_now_amount) > 0 ? item.paid_now_amount : '',
       exchange_credit_amount: item.exchange_credit_amount || '',
       // Keep how the credit was applied — older rows with no mode were
       // effectively Adjust (no wallet), so default those to Adjust.
@@ -156,6 +173,10 @@ export default function OldMobiles() {
 
   const handleEditSubmit = async (e) => {
     e.preventDefault();
+    if (editForm.pay_later && editCashAmount > 0 && editCashAmount >= (parseFloat(editForm.purchase_price) || 0)) {
+      toast.error('Paid now must be less than the purchase value — if the full amount is paid, choose Cash Payout instead.');
+      return;
+    }
     if (editCashAmount > 0 && !paymentLinesSumMatches(payLines, editCashAmount)) {
       toast.error(`Split payment must add up to the cash amount ₹${editCashAmount.toLocaleString('en-IN')}`);
       return;
@@ -163,6 +184,7 @@ export default function OldMobiles() {
     const payload = {
       ...editForm,
       exchange_credit_mode: editForm.is_exchange ? editForm.exchange_credit_mode : undefined,
+      paid_now_amount: editForm.pay_later && editCashAmount > 0 ? editCashAmount : null,
       ...(editCashAmount > 0 ? buildPaymentPayload(payLines) : { payment_mode: undefined }),
     };
     try {
@@ -326,9 +348,12 @@ export default function OldMobiles() {
                             🔄 Exchange
                           </span>
                         ) : m.pay_later ? (
-                          <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3 py-1">
-                            🕒 Pay Later
-                          </span>
+                          <>
+                            <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3 py-1">
+                              🕒 Pay Later
+                            </span>
+                            <PartPaidNote item={m} />
+                          </>
                         ) : (
                           <span className="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-1">
                             💵 Cash Payout
@@ -430,7 +455,10 @@ export default function OldMobiles() {
                     {viewingItem.is_exchange ? (
                       <span className="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-1">🔄 Exchange</span>
                     ) : viewingItem.pay_later ? (
-                      <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3 py-1">🕒 Pay Later</span>
+                      <>
+                        <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3 py-1">🕒 Pay Later</span>
+                        <PartPaidNote item={viewingItem} />
+                      </>
                     ) : (
                       <span className="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-1">💵 Cash Payout</span>
                     )}
@@ -520,7 +548,7 @@ export default function OldMobiles() {
                 value={editForm.is_exchange ? 'exchange' : editForm.pay_later ? 'pay_later' : 'cash'}
                 onChange={e => {
                   const v = e.target.value;
-                  setEditForm({ ...editForm, is_exchange: v === 'exchange', pay_later: v === 'pay_later', exchange_credit_amount: v === 'exchange' ? editForm.exchange_credit_amount : '' });
+                  setEditForm({ ...editForm, is_exchange: v === 'exchange', pay_later: v === 'pay_later', exchange_credit_amount: v === 'exchange' ? editForm.exchange_credit_amount : '', paid_now_amount: v === 'pay_later' ? editForm.paid_now_amount : '' });
                 }}
               >
                 <option value="exchange">Exchange (Trade-in Credit)</option>
@@ -532,6 +560,31 @@ export default function OldMobiles() {
               <label className="form-label small fw-bold text-muted">Purchase Value (₹)</label>
               <input type="number" step="0.01" className="form-control fw-bold text-success" required value={editForm.purchase_price} onChange={e => setEditForm({ ...editForm, purchase_price: e.target.value })} />
             </div>
+            {editForm.pay_later && (
+              <div className="col-12">
+                <div className="p-3 bg-light rounded-3 border border-secondary-subtle">
+                  <label className="form-label small fw-bold mb-1">
+                    Paid Now <span className="text-muted fw-normal">(abhi kitna diya — leave blank if nothing was paid)</span>
+                  </label>
+                  <div className="input-group" style={{ maxWidth: 260 }}>
+                    <span className="input-group-text bg-white border-secondary-subtle text-primary fw-bold">₹</span>
+                    <input type="number" step="0.01" min="0" className="form-control fw-bold" placeholder="0"
+                      value={editForm.paid_now_amount}
+                      onChange={e => setEditForm({ ...editForm, paid_now_amount: e.target.value })} />
+                  </div>
+                  {(() => {
+                    const price = parseFloat(editForm.purchase_price) || 0;
+                    const paid = Math.max(0, parseFloat(editForm.paid_now_amount) || 0);
+                    return price > 0 ? (
+                      <div className={`small fw-bold mt-2 ${paid >= price ? 'text-danger' : ''}`}>
+                        <span className="text-success">Paid now ₹{paid.toLocaleString('en-IN')}</span> · <span className="text-danger">Still to pay ₹{Math.max(0, price - paid).toLocaleString('en-IN')}</span>
+                        {paid >= price && <div className="fw-normal">Paid in full? Choose Cash Payout instead.</div>}
+                      </div>
+                    ) : null;
+                  })()}
+                </div>
+              </div>
+            )}
             {editForm.is_exchange && (
               <div className="col-12">
                 <div className="p-3 bg-light rounded-3 border border-secondary-subtle">
@@ -574,7 +627,7 @@ export default function OldMobiles() {
             {editCashAmount > 0 && (
               <div className="col-12">
                 <label className="form-label small fw-bold text-muted">
-                  Paid via {editForm.is_exchange ? `(cash part — ₹${editCashAmount.toLocaleString('en-IN')})` : `(₹${editCashAmount.toLocaleString('en-IN')})`}
+                  Paid via {editForm.is_exchange ? `(cash part — ₹${editCashAmount.toLocaleString('en-IN')})` : editForm.pay_later ? `(paid now — ₹${editCashAmount.toLocaleString('en-IN')})` : `(₹${editCashAmount.toLocaleString('en-IN')})`}
                 </label>
                 <PaymentSplitInput
                   totalAmount={editCashAmount}

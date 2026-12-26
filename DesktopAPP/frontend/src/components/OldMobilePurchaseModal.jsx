@@ -23,6 +23,7 @@ export default function OldMobilePurchaseModal({ show, onHide, shopId, customerI
 
   const [isExchange, setIsExchange] = useState(true);
   const [payLater, setPayLater] = useState(false);
+  const [paidNowInput, setPaidNowInput] = useState(''); // Pay Later: part handed over right now
   const [devices, setDevices] = useState([emptyDevice()]);
   const [saving, setSaving] = useState(false);
   const [paymentMode, setPaymentMode] = useState('CASH');
@@ -41,6 +42,7 @@ export default function OldMobilePurchaseModal({ show, onHide, shopId, customerI
       setDevices([emptyDevice()]);
       setIsExchange(true);
       setPayLater(false);
+      setPaidNowInput('');
       setPaymentMode('CASH');
       setExchangeModePrompt(null);
       api.get('/entities').then(res => setBankEntities((res.data || []).filter(e => isAssetEntityType(e.type)))).catch(() => {});
@@ -62,6 +64,10 @@ export default function OldMobilePurchaseModal({ show, onHide, shopId, customerI
     return Math.max(0, price - credit);
   };
   const totalCashDue = devices.reduce((sum, d) => sum + cashPortion(d), 0);
+  // Pay Later with part paid on the spot: what goes out now vs. what stays due.
+  const paidNow = payLater ? Math.max(0, parseFloat(paidNowInput) || 0) : 0;
+  const stillDue = payLater ? Math.max(0, totalPurchasePrice - paidNow) : 0;
+  const paysSomethingNow = payLater ? paidNow > 0 : totalCashDue > 0;
 
   const close = () => { if (!saving) onHide(); };
 
@@ -75,7 +81,8 @@ export default function OldMobilePurchaseModal({ show, onHide, shopId, customerI
         is_exchange: isExchange ? 1 : 0,
         exchange_credit_mode: isExchange ? exchangeCreditMode : undefined,
         pay_later: (!isExchange && payLater) ? 1 : 0,
-        payment_mode: (!payLater && totalCashDue > 0) ? (paymentMode || 'CASH') : undefined,
+        payment_mode: paysSomethingNow ? (paymentMode || 'CASH') : undefined,
+        paid_now_amount: (!isExchange && payLater && paidNow > 0) ? paidNow : undefined,
         items: devices.map(d => ({
           ...d,
           purchase_price: parseFloat(d.purchase_price),
@@ -111,6 +118,10 @@ export default function OldMobilePurchaseModal({ show, onHide, shopId, customerI
     const invalidDevice = devices.findIndex(d => !d.model_name.trim() || d.purchase_price === '' || parseFloat(d.purchase_price) < 0);
     if (invalidDevice !== -1) {
       toast.error(`Device ${invalidDevice + 1}: Model Name and Purchase Price are required`);
+      return;
+    }
+    if (payLater && paidNow > 0 && paidNow >= totalPurchasePrice) {
+      toast.error('Paid now must be less than the total — if the full amount is paid, turn Pay Later off.');
       return;
     }
 
@@ -195,24 +206,41 @@ export default function OldMobilePurchaseModal({ show, onHide, shopId, customerI
                   type="checkbox"
                   id="modalPayLaterSwitch"
                   checked={payLater}
-                  onChange={e => setPayLater(e.target.checked)}
+                  onChange={e => { setPayLater(e.target.checked); if (!e.target.checked) setPaidNowInput(''); }}
                 />
                 <div>
                   <label className="form-check-label text-dark fw-bold d-block" htmlFor="modalPayLaterSwitch">
                     🕒 Pay Later
                   </label>
                   <small className="text-muted">
-                    No cash paid now — records this as an amount the shop owes the seller (Payable), settle it later from the seller's Entity Ledger.
+                    Pay the seller later — the unpaid amount stays as what the shop owes them (Payable); settle it later from the seller's Entity Ledger. Paying part now? Enter it below.
                   </small>
                 </div>
               </div>
+              {payLater && (
+                <div className="mt-3 pt-3 border-top">
+                  <label className="form-label text-muted small fw-bold mb-1">PAID NOW (OPTIONAL) — ABHI KITNA DIYA</label>
+                  <div className="input-group">
+                    <span className="input-group-text bg-white">₹</span>
+                    <input type="number" min="0" step="0.01" className="form-control fw-semibold"
+                      placeholder="0 — nothing paid now"
+                      value={paidNowInput} onChange={e => setPaidNowInput(e.target.value)} />
+                  </div>
+                  {totalPurchasePrice > 0 && (
+                    <div className={`small mt-2 fw-semibold ${paidNow >= totalPurchasePrice ? 'text-danger' : 'text-dark'}`}>
+                      Total ₹{totalPurchasePrice.toLocaleString('en-IN')} · Paid now ₹{paidNow.toLocaleString('en-IN')} · <span className="text-danger">Still to pay ₹{stillDue.toLocaleString('en-IN')}</span>
+                      {paidNow >= totalPurchasePrice && <div className="xx-small fw-normal">Paid in full? Turn Pay Later off instead.</div>}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
-          {!payLater && totalCashDue > 0 && (
+          {paysSomethingNow && (
             <div className="mb-4">
               <label className="form-label text-muted small fw-bold">
-                {isExchange ? `PAID VIA (CASH REMAINDER — ₹${totalCashDue.toLocaleString('en-IN')})` : 'PAID VIA'}
+                {payLater ? `PAID VIA (PAID NOW — ₹${paidNow.toLocaleString('en-IN')})` : isExchange ? `PAID VIA (CASH REMAINDER — ₹${totalCashDue.toLocaleString('en-IN')})` : 'PAID VIA'}
               </label>
               <select className="form-select bg-white text-dark border-secondary-subtle fw-semibold"
                 value={paymentMode || 'CASH'} onChange={e => setPaymentMode(e.target.value)}>
@@ -374,7 +402,12 @@ export default function OldMobilePurchaseModal({ show, onHide, shopId, customerI
 
           <div className="d-flex justify-content-between align-items-center bg-light rounded-3 p-3 border">
             <span className="text-muted small fw-bold text-uppercase">
-              {devices.length} device{devices.length > 1 ? 's' : ''} — Total {payLater ? 'Payable (Pay Later)' : 'Payout'}
+              {devices.length} device{devices.length > 1 ? 's' : ''} — Total {payLater ? (paidNow > 0 ? 'Purchase' : 'Payable (Pay Later)') : 'Payout'}
+              {payLater && paidNow > 0 && (
+                <span className="d-block fw-semibold mt-1" style={{ textTransform: 'none' }}>
+                  <span className="text-success">Paid now ₹{paidNow.toLocaleString('en-IN')}</span> · <span className="text-danger">Still to pay ₹{stillDue.toLocaleString('en-IN')}</span>
+                </span>
+              )}
             </span>
             <span className="fs-5 fw-bold text-success">₹{totalPurchasePrice.toLocaleString('en-IN')}</span>
           </div>

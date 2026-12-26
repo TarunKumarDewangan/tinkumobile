@@ -38,6 +38,7 @@ export default function OldMobilePurchaseForm({ inModal = false, onClose, onSave
     customer_address: '',
     is_exchange: true,
     pay_later: false,
+    paid_now_amount: '', // Pay Later: part handed over right now
     purchase_date: new Date().toISOString().split('T')[0],
     payment_mode: 'CASH',
   });
@@ -63,6 +64,10 @@ export default function OldMobilePurchaseForm({ inModal = false, onClose, onSave
     return Math.max(0, price - credit);
   };
   const totalCashDue = devices.reduce((sum, d) => sum + cashPortion(d), 0);
+  // Pay Later with part paid on the spot: what goes out now vs. what stays due.
+  const paidNow = form.pay_later ? Math.max(0, parseFloat(form.paid_now_amount) || 0) : 0;
+  const stillDue = form.pay_later ? Math.max(0, totalPurchasePrice - paidNow) : 0;
+  const paysSomethingNow = form.pay_later ? paidNow > 0 : totalCashDue > 0;
 
   // Masters
   const [shops, setShops] = useState([]);
@@ -178,7 +183,8 @@ export default function OldMobilePurchaseForm({ inModal = false, onClose, onSave
         is_exchange: form.is_exchange ? 1 : 0,
         exchange_credit_mode: form.is_exchange ? exchangeCreditMode : undefined,
         pay_later: (!form.is_exchange && form.pay_later) ? 1 : 0,
-        payment_mode: (!form.pay_later && totalCashDue > 0) ? (form.payment_mode || 'CASH') : undefined,
+        payment_mode: paysSomethingNow ? (form.payment_mode || 'CASH') : undefined,
+        paid_now_amount: (!form.is_exchange && form.pay_later && paidNow > 0) ? paidNow : undefined,
         items: devices.map(d => ({
           ...d,
           purchase_price: parseFloat(d.purchase_price),
@@ -214,6 +220,10 @@ export default function OldMobilePurchaseForm({ inModal = false, onClose, onSave
     const invalidDevice = devices.findIndex(d => !d.model_name.trim() || d.purchase_price === '' || parseFloat(d.purchase_price) < 0);
     if (invalidDevice !== -1) {
       toast.error(`Device ${invalidDevice + 1}: Model Name and Purchase Price are required`);
+      return;
+    }
+    if (form.pay_later && paidNow > 0 && paidNow >= totalPurchasePrice) {
+      toast.error('Paid now must be less than the total — if the full amount is paid, turn Pay Later off.');
       return;
     }
 
@@ -315,25 +325,43 @@ export default function OldMobilePurchaseForm({ inModal = false, onClose, onSave
                         type="checkbox"
                         id="payLaterSwitch"
                         checked={form.pay_later}
-                        onChange={e => setForm({...form, pay_later: e.target.checked})}
+                        onChange={e => setForm({...form, pay_later: e.target.checked, paid_now_amount: e.target.checked ? form.paid_now_amount : ''})}
                       />
                       <div>
                         <label className="form-check-label text-dark fw-bold d-block" htmlFor="payLaterSwitch">
                           🕒 Pay Later
                         </label>
                         <small className="text-muted">
-                          No cash paid now — records this as an amount the shop owes the seller (Payable), settle it later from the seller's Entity Ledger.
+                          Pay the seller later — the unpaid amount stays as what the shop owes them (Payable); settle it later from the seller's Entity Ledger. Paying part now? Enter it below.
                         </small>
                       </div>
                     </div>
+                    {form.pay_later && (
+                      <div className="mt-3 pt-3 border-top">
+                        <label className="form-label text-muted small fw-bold mb-1">PAID NOW (OPTIONAL) — ABHI KITNA DIYA</label>
+                        <div className="input-group">
+                          <span className="input-group-text bg-white">₹</span>
+                          <input type="number" min="0" step="0.01" className="form-control fw-semibold"
+                            placeholder="0 — nothing paid now"
+                            value={form.paid_now_amount}
+                            onChange={e => setForm({...form, paid_now_amount: e.target.value})} />
+                        </div>
+                        {totalPurchasePrice > 0 && (
+                          <div className={`small mt-2 fw-semibold ${paidNow >= totalPurchasePrice ? 'text-danger' : 'text-dark'}`}>
+                            Total ₹{totalPurchasePrice.toLocaleString('en-IN')} · Paid now ₹{paidNow.toLocaleString('en-IN')} · <span className="text-danger">Still to pay ₹{stillDue.toLocaleString('en-IN')}</span>
+                            {paidNow >= totalPurchasePrice && <div className="xx-small fw-normal">Paid in full? Turn Pay Later off instead.</div>}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
 
-              {!form.pay_later && totalCashDue > 0 && (
+              {paysSomethingNow && (
                 <div className="col-12">
                   <label className="form-label text-muted small fw-bold">
-                    {form.is_exchange ? `PAID VIA (CASH REMAINDER — ₹${totalCashDue.toLocaleString('en-IN')})` : 'PAID VIA'}
+                    {form.pay_later ? `PAID VIA (PAID NOW — ₹${paidNow.toLocaleString('en-IN')})` : form.is_exchange ? `PAID VIA (CASH REMAINDER — ₹${totalCashDue.toLocaleString('en-IN')})` : 'PAID VIA'}
                   </label>
                   <select className="form-select bg-white text-dark border-secondary-subtle fw-semibold"
                     value={form.payment_mode || 'CASH'}
@@ -588,10 +616,16 @@ export default function OldMobilePurchaseForm({ inModal = false, onClose, onSave
           <div className="card border-0 bg-white border border-secondary-subtle-subtle shadow-sm rounded-4 p-4">
             <div className="d-flex justify-content-between align-items-center mb-3">
               <span className="text-muted small fw-bold text-uppercase">
-                {devices.length} device{devices.length > 1 ? 's' : ''} — Total {form.pay_later ? 'Payable (Pay Later)' : 'Payout'}
+                {devices.length} device{devices.length > 1 ? 's' : ''} — Total {form.pay_later ? (paidNow > 0 ? 'Purchase' : 'Payable (Pay Later)') : 'Payout'}
               </span>
               <span className="fs-4 fw-bold text-success">₹{totalPurchasePrice.toLocaleString('en-IN')}</span>
             </div>
+            {form.pay_later && paidNow > 0 && (
+              <div className="d-flex justify-content-end gap-3 small fw-semibold mb-3 mt-n2">
+                <span className="text-success">Paid now ₹{paidNow.toLocaleString('en-IN')}</span>
+                <span className="text-danger">Still to pay ₹{stillDue.toLocaleString('en-IN')}</span>
+              </div>
+            )}
             <div className="d-flex justify-content-end gap-3">
               <button
                 type="button"

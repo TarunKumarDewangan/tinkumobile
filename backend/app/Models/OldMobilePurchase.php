@@ -12,7 +12,7 @@ class OldMobilePurchase extends Model
 {
     use RecordsTransactions, \App\Traits\MirrorsToSupabase;
     protected $fillable = [
-        'shop_id', 'customer_id', 'product_id', 'model_name', 'imei', 'ram', 'storage', 'color', 'purchase_price', 'selling_price', 'is_exchange', 'exchange_credit_mode', 'exchange_credit_amount', 'pay_later', 'condition_note', 'purchase_date', 'user_id', 'batch_id',
+        'shop_id', 'customer_id', 'product_id', 'model_name', 'imei', 'ram', 'storage', 'color', 'purchase_price', 'selling_price', 'is_exchange', 'exchange_credit_mode', 'exchange_credit_amount', 'pay_later', 'paid_now_amount', 'condition_note', 'purchase_date', 'user_id', 'batch_id',
         'exchange_issue_resolved_at', 'exchange_issue_resolution', 'exchange_issue_note', 'exchange_issue_resolved_by',
     ];
 
@@ -22,6 +22,7 @@ class OldMobilePurchase extends Model
         'purchase_price' => 'decimal:2',
         'selling_price' => 'decimal:2',
         'exchange_credit_amount' => 'decimal:2',
+        'paid_now_amount' => 'decimal:2',
         'exchange_issue_resolved_at' => 'datetime',
     ];
 
