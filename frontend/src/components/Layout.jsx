@@ -6,6 +6,7 @@ import api from '../api/axios';
 import GlobalSearch from './GlobalSearch';
 import UiModeToggle from './UiModeToggle';
 import { NavIcon, TabIcon } from '../ui/navIcons';
+import { installArrowNav, arrowNavRoute } from '../utils/arrowNav';
 
 const NAV = [
   { section: 'Main' },
@@ -244,6 +245,10 @@ export default function Layout() {
       }
   };
   
+  // Arrow keys move between fields on the sales / purchase / 2nd hand screens
+  // and their pop-ups. Read the path at key-press time, so install once.
+  useEffect(() => installArrowNav(() => arrowNavRoute(window.location.pathname)), []);
+
   // Shortcuts: Alt + S (Stocks), Alt + N (New Sale), Alt + E (Entity Manager),
   // Alt + P (New Purchase), Alt + R (New Repair)
   useEffect(() => {
