@@ -470,6 +470,10 @@ export default function SaleDetails() {
                                               {Array.from({ length: 10 }).map((_, j) => <td key={j}></td>)}
                                           </tr>
                                       ))}
+                                      {/* Print only: stretches to fill the rest of the A4 page */}
+                                      <tr className="v2-spacer">
+                                          {Array.from({ length: 10 }).map((_, j) => <td key={j}></td>)}
+                                      </tr>
                                   </tbody>
                                   <tfoot>
                                       <tr className="fw-black bg-light text-uppercase">

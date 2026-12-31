@@ -478,6 +478,7 @@ label.fw-semibold { color: #334155; }
 .fw-black { font-weight: 900 !important; }
 
 /* Sale Details & Invoice View 2 */
+.sale-details-page .view2-table tr.v2-spacer { display: none; }
 .sale-details-page .tracking-tighter { letter-spacing: -2px; }
 .sale-details-page .italicized { font-style: italic; }
 .sale-details-page .view2-table thead th { font-size: 0.6rem !important; padding: 4px !important; }
@@ -514,6 +515,30 @@ label.fw-semibold { color: #334155; }
       opacity: 1 !important;
       -webkit-text-fill-color: #000 !important;
     }
+    /* Tax Invoice: every line dark, every figure bold, table runs to the page foot */
+    .sale-details-page .view2-container .border,
+    .sale-details-page .view2-container .border-bottom,
+    .sale-details-page .view2-container .border-top { border-color: #000 !important; }
+    .sale-details-page .view2-container .border { border-width: 1.5px !important; }
+    .sale-details-page .view2-table { border: 1.5px solid #000 !important; }
+    .sale-details-page .view2-table th,
+    .sale-details-page .view2-table td { border: 1.5px solid #000 !important; font-weight: 700 !important; }
+    .sale-details-page .view2-table tbody td { font-size: 0.72rem !important; }
+    .sale-details-page .view2-container {
+      min-height: 272mm;
+      display: flex !important;
+      flex-direction: column;
+      box-sizing: border-box;
+    }
+    .sale-details-page .view2-container > .table-responsive {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      overflow: visible !important;
+    }
+    .sale-details-page .view2-container > .table-responsive > .view2-table { flex: 1 1 auto; height: 100%; margin-bottom: 0; }
+    .sale-details-page .view2-table tr.v2-spacer { display: table-row !important; height: 100%; }
+
     /* "TM" logo circle: printers drop the purple fill, so draw it as a black ring */
     .sale-details-page .invoice-print-container .rounded-circle.bg-primary {
       background: transparent !important;
