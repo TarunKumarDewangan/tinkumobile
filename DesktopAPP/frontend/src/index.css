@@ -504,8 +504,21 @@ label.fw-semibold { color: #334155; }
       padding: 20px !important;
     }
     .sale-details-page .view2-table { border-collapse: collapse !important; width: 100% !important; }
-    .sale-details-page .view2-table th, 
+    .sale-details-page .view2-table th,
     .sale-details-page .view2-table td { border: 1px solid #000 !important; }
+
+    /* Printed bill: every word solid black — no grey, faded or coloured text */
+    .sale-details-page .invoice-print-container,
+    .sale-details-page .invoice-print-container * {
+      color: #000 !important;
+      opacity: 1 !important;
+      -webkit-text-fill-color: #000 !important;
+    }
+    /* "TM" logo circle: printers drop the purple fill, so draw it as a black ring */
+    .sale-details-page .invoice-print-container .rounded-circle.bg-primary {
+      background: transparent !important;
+      border: 2px solid #000 !important;
+    }
 }
 
 /* Airtel Reports Page */
