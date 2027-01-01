@@ -472,7 +472,8 @@ class ProductController extends Controller
                         'location' => $item->location ?? $item->product->location,
                         'category' => $item->product->category, 'brand' => $item->product->brand,
                     ];
-                    $baseAttrs = ['color' => $item->color, 'ram' => $item->ram, 'storage' => $item->storage, 'description' => $item->product->attributes['description'] ?? ''];
+                    $baseAttrs = ['color' => $item->color, 'ram' => $item->ram, 'storage' => $item->storage, 'description' => $item->product->attributes['description'] ?? '',
+                        'processor' => $item->product->attributes['processor'] ?? null, 'has_serial' => !empty($item->product->attributes['has_serial'])];
 
                     if ($isGrouped) {
                         if (!isset($grouped[$key])) {

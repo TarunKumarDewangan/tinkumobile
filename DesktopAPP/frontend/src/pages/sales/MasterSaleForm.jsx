@@ -49,7 +49,7 @@ export default function MasterSaleForm() {
     const p = products.find(prod => prod.product_id === prodId || prod.id === prodId);
     if (!p) return false;
     const slug = (p.category?.slug || p.category?.name || '').toLowerCase();
-    return ['mobile-new', 'mobile-old', 'laptop', 'tablet'].includes(slug);
+    return ['mobile-new', 'mobile-old', 'laptop', 'tablet'].includes(slug) || !!p.attributes?.has_serial;
   };
 
   const shouldDefaultGstOn = (product) => {
@@ -848,12 +848,15 @@ export default function MasterSaleForm() {
 
   const getProductOptionLabel = (p) => {
     const parts = [];
+    if (p.attributes?.processor) parts.push(p.attributes.processor);
     if (p.attributes?.ram) parts.push(p.attributes.ram);
     if (p.attributes?.storage) parts.push(p.attributes.storage);
     if (p.attributes?.color) parts.push(p.attributes.color);
     const attrs = parts.length > 0 ? ` (${parts.join('/')})` : '';
     const imeiVal = p.imei || p.attributes?.imei;
-    const imeiStr = imeiVal ? ` / IMEI: ${imeiVal}` : '';
+    const pSlug = (p.category?.slug || p.category?.name || '').toLowerCase();
+    const imeiLabel = ['mobile-new', 'mobile-old'].includes(pSlug) ? 'IMEI' : 'S/N';
+    const imeiStr = imeiVal ? ` / ${imeiLabel}: ${imeiVal}` : '';
     return `${getProductFullName(p)}${attrs}${imeiStr}`;
   };
   const getProductDisplayName = (item) => {
@@ -1004,7 +1007,7 @@ export default function MasterSaleForm() {
                                 {scanResult && (
                                     <div className="text-info x-small fw-bold border border-info rounded px-2 py-1 bg-info bg-opacity-10 mb-1 animate-fade-in shadow-sm">
                                         <i className="bi bi-check-circle-fill me-1"></i>
-                                        {scanResult.name} ({scanResult.attributes?.ram || '-'}/{scanResult.attributes?.storage || '-'}/{scanResult.attributes?.color || '-'}) | IMEI: {scanResult.imei || scanResult.attributes?.imei || '-'}
+                                        {scanResult.name} ({scanResult.attributes?.ram || '-'}/{scanResult.attributes?.storage || '-'}/{scanResult.attributes?.color || '-'}) | {(['mobile-new','mobile-old'].includes((scanResult.category?.slug || scanResult.category?.name || '').toLowerCase()) ? 'IMEI' : 'S/N')}: {scanResult.imei || scanResult.attributes?.imei || '-'}
                                     </div>
                                 )}
                                 <div className="input-group input-group-sm" style={{ width: '500px' }}>
@@ -1033,7 +1036,7 @@ export default function MasterSaleForm() {
                                                         const configStr = (p.attributes?.ram || p.attributes?.storage || p.attributes?.color) 
                                                             ? `(${p.attributes.ram || '-'}/${p.attributes.storage || '-'}/${p.attributes.color || '-'})`
                                                             : '';
-                                                        const imeiSuffix = (p.imei || p.attributes?.imei) ? ` / IMEI: ${p.imei || p.attributes.imei}` : '';
+                                                        const imeiSuffix = (p.imei || p.attributes?.imei) ? ` / ${(['mobile-new','mobile-old'].includes((p.category?.slug || p.category?.name || '').toLowerCase()) ? 'IMEI' : 'S/N')}: ${p.imei || p.attributes.imei}` : '';
                                                         const stockStr = p.stock !== undefined ? ` | Stock: ${p.stock}` : (p.current_stock !== undefined ? ` | Stock: ${p.current_stock}` : '');
                                                         return (
                                                             <button key={p.id} type="button" className="list-group-item list-group-item-action py-2 text-uppercase small" 

@@ -1641,10 +1641,10 @@ class SaleInvoiceController extends Controller
         if ($productIds->isEmpty()) return null;
 
         $newMobileCatId = Category::mobileNewId();
-        if (!$newMobileCatId) return null;
 
-        $products = \App\Models\Product::whereIn('id', $productIds)
-            ->get(['id', 'name', 'category_id'])
+        $products = \App\Models\Product::with('category:id,slug')
+            ->whereIn('id', $productIds)
+            ->get(['id', 'name', 'category_id', 'attributes'])
             ->keyBy('id');
 
         $matchesImei = function (?string $stored, string $imei): bool {
@@ -1654,12 +1654,30 @@ class SaleInvoiceController extends Controller
 
         foreach ($items as $item) {
             $product = $products[$item['product_id']] ?? null;
-            if (!$product || (string) $product->category_id !== (string) $newMobileCatId) continue;
+            if (!$product) continue;
+            $isNewMobile = $newMobileCatId && (string) $product->category_id === (string) $newMobileCatId;
+            // Laptops, tablets and products ticked "has serial" in Master Purchase are
+            // checked the same way as new mobiles — but only once the product actually
+            // has serials on record, so older stock bought without them still sells.
+            if (!$isNewMobile) {
+                $slug = strtolower((string) ($product->category?->slug ?? ''));
+                $serialTracked = in_array($slug, ['laptop', 'tablet'], true) || !empty(($product->attributes ?? [])['has_serial']);
+                if (!$serialTracked) continue;
+                $hasSerialStock = \App\Models\PurchaseItem::where('product_id', $product->id)
+                    ->whereNotNull('imei')->where('imei', '!=', '')->exists();
+                if (!$hasSerialStock) continue;
+            }
 
             $imei = trim((string) ($item['imei'] ?? ''));
+            $label = $isNewMobile ? 'IMEI' : 'Serial No.';
 
             if ($imei === '') {
                 if ($user->hasFullAccess()) continue;
+                if (!$isNewMobile) {
+                    return response()->json([
+                        'message' => "Serial No. is required for {$product->name}. Please pick or scan the unit being sold.",
+                    ], 422);
+                }
                 return response()->json([
                     'message' => "IMEI is required for {$product->name}. Please scan or enter the IMEI of the unit being sold.",
                 ], 422);
@@ -1679,11 +1697,11 @@ class SaleInvoiceController extends Controller
                     ->first(fn ($pi) => $matchesImei($pi->imei, $imei));
 
                 $hint = $actual?->product
-                    ? "This IMEI belongs to \"{$actual->product->name}\" instead — the product and IMEI don't match."
-                    : "This IMEI was never recorded as purchased — check for a typo or select the correct unit.";
+                    ? "This {$label} belongs to \"{$actual->product->name}\" instead — the product and {$label} don't match."
+                    : "This {$label} was never recorded as purchased — check for a typo or select the correct unit.";
 
                 return response()->json([
-                    'message' => "IMEI {$imei} doesn't match the selected product \"{$product->name}\". {$hint}",
+                    'message' => "{$label} {$imei} doesn't match the selected product \"{$product->name}\". {$hint}",
                 ], 422);
             }
 
@@ -1713,7 +1731,7 @@ class SaleInvoiceController extends Controller
             if ($activeSales->count() >= max(1, $timesBought)) {
                 $onInvoice = $activeSales->last()?->invoice?->invoice_no;
                 return response()->json([
-                    'message' => "IMEI {$imei} has already been sold" . ($onInvoice ? " on invoice #{$onInvoice}" : ' on another invoice') . ".",
+                    'message' => "{$label} {$imei} has already been sold" . ($onInvoice ? " on invoice #{$onInvoice}" : ' on another invoice') . ".",
                 ], 422);
             }
         }

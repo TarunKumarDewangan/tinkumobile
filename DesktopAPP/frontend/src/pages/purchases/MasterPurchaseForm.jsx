@@ -13,6 +13,8 @@ import PaymentSplitInput from '../../components/PaymentSplitInput';
 import { newSingleLine, buildPaymentPayload, paymentLinesSumMatches, buildModeOptions } from '../../utils/paymentSplit';
 
 const MOBILE_CATEGORIES = ['mobile-new', 'mobile-old', 'laptop', 'tablet'];
+// Categories shown under the 📱 MOBILE row type (laptops have their own 💻 LAPTOP type)
+const MOBILE_ROW_CATEGORIES = ['mobile-new', 'mobile-old', 'tablet'];
 
 export default function MasterPurchaseForm() {
   const category_group = 'master';
@@ -164,7 +166,9 @@ export default function MasterPurchaseForm() {
           const slug = i.product?.category?.slug?.toLowerCase() || '';
           let derivedItemType = 'mobile';
           if (slug) {
-            if (!MOBILE_CATEGORIES.includes(slug)) {
+            if (slug === 'laptop') {
+              derivedItemType = 'laptop';
+            } else if (!MOBILE_CATEGORIES.includes(slug)) {
               derivedItemType = 'other';
             }
           } else {
@@ -221,7 +225,9 @@ export default function MasterPurchaseForm() {
             apply_gst: applyGst,
             gst_rate: pAttrs.gst_rate || '',
             warranty: pAttrs.warranty || 'No Warranty',
-            description: pAttrs.description || ''
+            description: pAttrs.description || '',
+            has_serial: !!pAttrs.has_serial,
+            processor: pAttrs.processor || ''
           };
         });
 
@@ -299,11 +305,23 @@ export default function MasterPurchaseForm() {
     const a = [...items];
     a[i].item_type = type;
 
+    a[i].has_serial = false;
+    a[i].processor = '';
+    a[i].quantity = 1;
+    a[i].product_id = '';
+    a[i].new_product_name = '';
+    a[i].is_new = false;
     if (type === 'mobile') {
       a[i].category_id = defaultCategoryId;
       a[i].imei_list = [''];
       a[i].trade_disc_pct = 3.85;
       a[i].cash_disc_pct = 2;
+    } else if (type === 'laptop') {
+      const laptopCat = categories.find(c => c.slug?.toLowerCase() === 'laptop');
+      a[i].category_id = laptopCat ? laptopCat.id : '';
+      a[i].imei_list = [''];
+      a[i].trade_disc_pct = 0;
+      a[i].cash_disc_pct = 0;
     } else {
       const otherCat = categories.find(c => !MOBILE_CATEGORIES.includes(c.slug?.toLowerCase()));
       a[i].category_id = otherCat ? otherCat.id : '';
@@ -498,9 +516,11 @@ export default function MasterPurchaseForm() {
           a[i].ram = p.attributes.ram || '';
           a[i].storage = p.attributes.storage || '';
           a[i].color = p.attributes.color || '';
+          a[i].processor = p.attributes.processor || '';
         }
+        a[i].has_serial = !!p.attributes?.has_serial;
         
-        a[i].imei_list = needsImei ? [''] : [];
+        a[i].imei_list = (needsImei || a[i].has_serial) ? [''] : [];
         a[i].quantity = 1;
       }
     }
@@ -513,12 +533,16 @@ export default function MasterPurchaseForm() {
     return ['mobile-new', 'mobile-old', 'laptop', 'tablet'].includes(slug);
   };
   
+  // A row keeps one IMEI / serial box per unit: mobiles, laptops, tablets, and any
+  // OTHER product ticked "Product has Serial / IMEI No.".
+  const isSerialRow = (item) => !!item && (isImeiCategory(item.category_id) || !!item.has_serial);
+
   const updateImei = (itemIndex, imeiIndex, value) => {
     const a = [...items];
     const imeis = [...(a[itemIndex].imei_list || [])];
     imeis[imeiIndex] = value;
     a[itemIndex].imei_list = imeis;
-    if (isImeiCategory(a[itemIndex].category_id)) {
+    if (isSerialRow(a[itemIndex])) {
       a[itemIndex].quantity = imeis.length;
     }
     setItems(a);
@@ -534,7 +558,7 @@ export default function MasterPurchaseForm() {
     const qty = Math.max(1, parseInt(newQty) || 1);
     a[itemIndex].quantity = qty;
     
-    if (isImeiCategory(a[itemIndex].category_id)) {
+    if (isSerialRow(a[itemIndex])) {
       const mobileQty = Math.min(25, qty);
       a[itemIndex].quantity = mobileQty;
       const currentImeis = [...(a[itemIndex].imei_list || [])];
@@ -737,6 +761,14 @@ export default function MasterPurchaseForm() {
       return;
     }
 
+    const missingSerial = items.findIndex(it => (it.item_type === 'laptop' || (it.item_type === 'other' && it.has_serial))
+      && (it.imei_list || []).filter(v => String(v).trim()).length < (parseInt(it.quantity) || 1));
+    if (missingSerial >= 0) {
+      toast.error(`Item #${missingSerial + 1}: enter a Serial No. for every unit (${items[missingSerial].quantity} needed)`);
+      setSubmitting(false);
+      return;
+    }
+
     const zeroPriceItem = items.find(it => { const p = parseFloat(it.unit_price); return isNaN(p) || p <= 0; });
     if (zeroPriceItem) {
       toast.error('Item #' + (items.indexOf(zeroPriceItem) + 1) + ' has ₹0 purchase price. Please enter a valid price before submitting.');
@@ -772,7 +804,7 @@ export default function MasterPurchaseForm() {
         const sub = it.subcategory === 'OTHER' ? it.custom_subcategory : it.subcategory;
         const categoryId = it.category_id === 'OTHER' ? null : it.category_id;
         const categoryName = it.category_id === 'OTHER' ? (it.custom_category || 'OTHER') : null;
-        if (!isImeiCategory(it.category_id)) {
+        if (!isSerialRow(it)) {
           flatItems.push({ ...rest, category_id: categoryId, category_name: categoryName, subcategory: sub, imei: imei_list?.[0] || '', quantity: rest.quantity || 1 });
         } else {
           // Store all IMEIs as a single comma-separated row so edit loads as one row, not N rows
@@ -797,6 +829,28 @@ export default function MasterPurchaseForm() {
       setLoading(false);
       setSubmitting(false);
     }
+  };
+
+  // Tick / untick "Product has Serial / IMEI No." on an OTHER row: one box per unit.
+  const toggleSerial = (i, on, categoryId) => {
+    // Mutates the row in place like updateItem does, so the updateItem calls that
+    // follow in the same handler (which copy the stale array) keep these changes.
+    setItems(prev => {
+      const a = [...prev];
+      const row = a[i];
+      const catSerial = isImeiCategory(categoryId ?? row.category_id);
+      row.has_serial = !!on && !catSerial;
+      if (on || catSerial) {
+        const qty = Math.min(25, Math.max(1, parseInt(row.quantity) || 1));
+        const list = [...(row.imei_list || [])].slice(0, qty);
+        while (list.length < qty) list.push('');
+        row.quantity = qty;
+        row.imei_list = list;
+      } else {
+        row.imei_list = [];
+      }
+      return a;
+    });
   };
 
   const renderOtherRow = (item, i) => {
@@ -838,11 +892,12 @@ export default function MasterPurchaseForm() {
                 updateItem(i, 'product_id', '');
                 updateItem(i, 'new_product_name', '');
                 updateItem(i, 'is_new', false);
+                toggleSerial(i, !!item.has_serial, val === 'OTHER' ? 'OTHER' : (parseInt(val) || ''));
               }}
             >
               <option value="">Select category</option>
               {categories
-                .filter(c => !['mobile-new', 'mobile-old'].includes(c.slug?.toLowerCase()))
+                .filter(c => !['mobile-new', 'mobile-old', 'laptop'].includes(c.slug?.toLowerCase()))
                 .map(c => (
                   <option key={c.id} value={c.id}>{c.name.toUpperCase()}</option>
                 ))
@@ -936,6 +991,42 @@ export default function MasterPurchaseForm() {
           </div>
         )}
 
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '2px 0' }}>
+          <label style={{ fontSize: '0.7rem', fontWeight: 700, color: '#475569', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', margin: 0 }}>
+            <input
+              type="checkbox"
+              id={`purchase-item-has-serial-${i}`}
+              style={{ width: '13px', height: '13px', cursor: 'pointer' }}
+              checked={isSerialRow(item)}
+              disabled={isImeiCategory(item.category_id)}
+              onChange={e => toggleSerial(i, e.target.checked)}
+            />
+            Product has Serial / IMEI No.
+          </label>
+        </div>
+
+        {isSerialRow(item) && (
+          <div style={{ background: '#eef2ff', border: '1px solid #c7d2fe', borderRadius: '8px', padding: '6px 8px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+              <span style={{ fontSize: '0.62rem', fontWeight: 800, color: '#3730a3', textTransform: 'uppercase' }}>🔢 Serial / IMEI No. — {item.imei_list.length} of {item.quantity || 1}</span>
+              <button type="button" onClick={() => setScanner({ show: true, itemIndex: i })} style={{ background: '#6366f1', border: 'none', color: '#fff', borderRadius: 4, padding: '2px 8px', cursor: 'pointer', fontSize: '.65rem', fontWeight: 700 }}>📷 SCAN</button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+              {item.imei_list.map((v, k) => (
+                <input
+                  key={k}
+                  type="text"
+                  className="pf-inp"
+                  style={{ padding: '3px 6px', fontSize: '0.75rem', borderRadius: '4px', borderColor: '#a5b4fc', color: '#3730a3', fontWeight: 600 }}
+                  placeholder={`Serial ${k + 1}`}
+                  value={v}
+                  onChange={e => updateImei(i, k, e.target.value.toUpperCase())}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
         <div>
           <span style={{ fontSize: '0.62rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', display: 'block', marginBottom: '3px' }}>Product Name *</span>
           <CreatableSelect
@@ -984,6 +1075,7 @@ export default function MasterPurchaseForm() {
                     updateItem(i, 'apply_gst', !!pAttrs.gst_rate);
                     updateItem(i, 'warranty', pAttrs.warranty || 'No Warranty');
                     updateItem(i, 'description', pAttrs.description || '');
+                    toggleSerial(i, !!pAttrs.has_serial || isImeiCategory(p.category_id), p.category_id);
                     
                     if (p.purchase_price) updateItem(i, 'unit_price', p.purchase_price);
                     if (p.selling_price) updateItem(i, 'selling_price', p.selling_price);
@@ -1352,6 +1444,19 @@ export default function MasterPurchaseForm() {
                                     </button>
                                     <button
                                       type="button"
+                                      onClick={() => handleTypeChange(i, 'laptop')}
+                                      style={{
+                                        background: rowType === 'laptop' ? 'linear-gradient(135deg,#0ea5e9,#0369a1)' : '#f1f5f9',
+                                        color: rowType === 'laptop' ? '#fff' : '#64748b',
+                                        border: rowType === 'laptop' ? 'none' : '1px solid #cbd5e1',
+                                        borderRadius: '8px',
+                                        padding: '6px 4px', fontSize: '.6rem', fontWeight: 800, cursor: 'pointer', width: '100%'
+                                      }}
+                                    >
+                                      💻 LAPTOP
+                                    </button>
+                                    <button
+                                      type="button"
                                       onClick={() => handleTypeChange(i, 'other')}
                                       style={{
                                         background: rowType === 'other' ? 'linear-gradient(135deg,#f59e0b,#d97706)' : '#f1f5f9',
@@ -1380,15 +1485,14 @@ export default function MasterPurchaseForm() {
                                               .filter(p => {
                                                 const cat = categories.find(c => c.id === p.category_id);
                                                 const slug = cat?.slug?.toLowerCase() || '';
-                                                const isMobile = MOBILE_CATEGORIES.includes(slug);
-                                                return isMobile;
+                                                return rowType === 'laptop' ? slug === 'laptop' : MOBILE_ROW_CATEGORIES.includes(slug);
                                               })
                                               .map(p=>({value:p.id,label:`[${(categories.find(c=>c.id===p.category_id)?.name||'OTHER').toUpperCase()}] ${p.brand?p.brand.name+' ':''}${p.name} ${p.attributes?.ram||p.attributes?.storage?`(${p.attributes.ram||''}/${p.attributes.storage||''})`:''} ${p.attributes?.color?`- ${p.attributes.color}`:''}`.trim().toUpperCase()}))
                                             }
                                             value={item.product_id?{value:item.product_id,label:(()=>{const p=products.find(p=>p.id===item.product_id);return p?`[${(categories.find(c=>c.id===p.category_id)?.name||'OTHER').toUpperCase()}] ${p.brand?p.brand.name+' ':''}${p.name} ${p.attributes?.ram||p.attributes?.storage?`(${p.attributes.ram||''}/${p.attributes.storage||''})`:''} ${p.attributes?.color?`- ${p.attributes.color}`:''}`.trim().toUpperCase():'';})()}:(item.new_product_name?{value:'new',label:`${brands.find(b=>b.id===item.brand_id)?.name||''} ${item.new_product_name}`.trim().toUpperCase()}:null)}
                                             onChange={(opt)=>{if(opt){if(opt.value!=='new'){const p=products.find(p=>p.id===opt.value);updateItem(i,'product_id',opt.value);updateItem(i,'brand_id',p?.brand_id||'');updateItem(i,'new_product_name','');updateItem(i,'is_new',false);setTimeout(()=>{ramRefs.current[i]?.focus();},50);}}else{updateItem(i,'product_id','');updateItem(i,'brand_id','');updateItem(i,'new_product_name','');updateItem(i,'is_new',false);}}}
                                             onCreateOption={async(val)=>{const parts=val.trim().split(' ');const nb=parts[0].toUpperCase();const nm=parts.slice(1).join(' ').trim().toUpperCase();let bid=null;const eb=brands.find(b=>b.name.toUpperCase()===nb);if(eb){bid=eb.id;}else{bid=await handleCreateBrand(nb);}updateItem(i,'brand_id',bid);updateItem(i,'new_product_name',nm);updateItem(i,'product_id','');updateItem(i,'is_new',true);setTimeout(()=>{ramRefs.current[i]?.focus();},50);}}
-                                            placeholder="— Select Company & Model —"
+                                            placeholder={rowType === 'laptop' ? '— Select Laptop Brand & Model (e.g. HP 15S) —' : '— Select Company & Model —'}
                                             isClearable
                                             styles={{
                                               control:(b)=>({...b,minHeight:'36px',fontSize:'.8rem',fontWeight:600,backgroundColor:'#f8fafc',borderColor:'#cbd5e1',borderRadius:'6px',boxShadow:'none'}),
@@ -1401,6 +1505,11 @@ export default function MasterPurchaseForm() {
                                         </div>
                                       </div>
                                       
+                                      {rowType === 'laptop' ? (
+                                        <div style={{ marginTop: 6, marginBottom: 6, fontSize: '0.65rem', fontWeight: 800, color: '#0369a1', textTransform: 'uppercase' }}>
+                                          Category: 💻 LAPTOP{!item.category_id && <span style={{ color: '#dc2626' }}> — Laptop category missing, refresh the page</span>}
+                                        </div>
+                                      ) : (
                                       <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
                                         <span style={{ fontSize: '0.65rem', fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>Category *</span>
                                         <select
@@ -1420,8 +1529,7 @@ export default function MasterPurchaseForm() {
                                           {categories
                                             .filter(c => {
                                               const slug = c.slug?.toLowerCase() || '';
-                                              const isMobile = MOBILE_CATEGORIES.includes(slug);
-                                              return isMobile;
+                                              return MOBILE_ROW_CATEGORIES.includes(slug);
                                             })
                                             .map(c => (
                                               <option key={c.id} value={c.id}>{c.name.toUpperCase()}</option>
@@ -1429,16 +1537,20 @@ export default function MasterPurchaseForm() {
                                           }
                                         </select>
                                       </div>
+                                      )}
                                       
+                                      {rowType === 'laptop' && (
+                                        <input type="text" className="pf-inp" style={{padding: '4px 8px', fontSize: '0.75rem', borderRadius: '6px', marginBottom: 4}} placeholder="Processor (e.g. i5 12th Gen / Ryzen 5 5500U)" value={item.processor || ''} onChange={e=>updateItem(i,'processor',e.target.value.toUpperCase())}/>
+                                      )}
                                       <div style={{display: 'flex', gap: 4, marginBottom: 6}}>
                                         <input ref={el=>ramRefs.current[i]=el} type="text" list="ramOptions" className="pf-inp" style={{padding: '4px 8px', fontSize: '0.75rem', borderRadius: '6px'}} placeholder="RAM" value={item.ram} onChange={e=>updateItem(i,'ram',e.target.value)} tabIndex={baseTabIndex + 2}/>
-                                        <input type="text" list="storageOptions" className="pf-inp" style={{padding: '4px 8px', fontSize: '0.75rem', borderRadius: '6px'}} placeholder="Storage" value={item.storage} onChange={e=>updateItem(i,'storage',e.target.value)} tabIndex={baseTabIndex + 3}/>
+                                        <input type="text" list="storageOptions" className="pf-inp" style={{padding: '4px 8px', fontSize: '0.75rem', borderRadius: '6px'}} placeholder={rowType === 'laptop' ? 'SSD / HDD' : 'Storage'} value={item.storage} onChange={e=>updateItem(i,'storage',e.target.value)} tabIndex={baseTabIndex + 3}/>
                                         <input type="text" list="colorOptions" className="pf-inp" style={{padding: '4px 8px', fontSize: '0.75rem', borderRadius: '6px'}} placeholder="Color" value={item.color} onChange={e=>updateItem(i,'color',e.target.value)} tabIndex={baseTabIndex + 4}/>
                                       </div>
 
                                       <div style={{background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '6px 8px', marginBottom: 6}}>
                                         <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4}}>
-                                          <span style={{fontSize: '0.65rem', fontWeight: 800, color: '#3730a3'}}>📱 IMEI / SERIAL</span>
+                                          <span style={{fontSize: '0.65rem', fontWeight: 800, color: '#3730a3'}}>{rowType === 'laptop' ? '💻 SERIAL NO. (one per laptop)' : '📱 IMEI / SERIAL'}</span>
                                           {needsImei && (
                                             <button type="button" onClick={()=>setScanner({show:true,itemIndex:i})} style={{background:'#6366f1', border:'none', color:'#fff', borderRadius:4, padding:'2px 8px', cursor:'pointer', fontSize:'.65rem', fontWeight:700}}>📷 SCAN</button>
                                           )}
@@ -1461,7 +1573,7 @@ export default function MasterPurchaseForm() {
                                                 type="text"
                                                 className="pf-inp"
                                                 style={{padding: '3px 6px', fontSize: '0.75rem', borderRadius: '4px', borderColor: '#a5b4fc', color: '#3730a3', fontWeight: 600}}
-                                                placeholder={`IMEI ${imeiIdx + 1}`}
+                                                placeholder={rowType === 'laptop' ? `Serial ${imeiIdx + 1}` : `IMEI ${imeiIdx + 1}`}
                                                 value={imeiVal}
                                                 onChange={e => updateImei(i, imeiIdx, e.target.value)}
                                                 tabIndex={baseTabIndex + 6 + imeiIdx}
@@ -1501,11 +1613,11 @@ export default function MasterPurchaseForm() {
                                 </td>
 
                                 <td style={{border: '1.5px solid #0f172a', padding: '6px', textAlign: 'center', verticalAlign: 'top'}}>
-                                  <span style={{fontSize: '0.75rem', fontWeight: 700, color: '#475569'}}>85171300</span>
+                                  <span style={{fontSize: '0.75rem', fontWeight: 700, color: '#475569'}}>{rowType === 'laptop' ? '84713010' : '85171300'}</span>
                                 </td>
 
                                 <td style={{border: '1.5px solid #0f172a', padding: '6px', textAlign: 'center', verticalAlign: 'top', width: '80px'}}>
-                                  <input type="number" className="pf-inp" min="1" {...(needsImei ? { max: 25 } : {})} value={item.quantity} onChange={e=>handleQtyChange(i, e.target.value)} onBlur={e=>{if(e.target.value===''||parseInt(e.target.value)<1)handleQtyChange(i,1);}} style={{textAlign:'center', fontWeight:800, padding: '4px 6px', fontSize: '0.8rem'}} tabIndex={item.item_type === 'other' ? baseTabIndex + 12 : baseTabIndex + 5} ref={el=>qtyRefs.current[i]=el}/>
+                                  <input type="number" className="pf-inp" min="1" {...(isSerialRow(item) ? { max: 25 } : {})} value={item.quantity} onChange={e=>handleQtyChange(i, e.target.value)} onBlur={e=>{if(e.target.value===''||parseInt(e.target.value)<1)handleQtyChange(i,1);}} style={{textAlign:'center', fontWeight:800, padding: '4px 6px', fontSize: '0.8rem'}} tabIndex={item.item_type === 'other' ? baseTabIndex + 12 : baseTabIndex + 5} ref={el=>qtyRefs.current[i]=el}/>
                                 </td>
 
                                 <td style={{border: '1.5px solid #0f172a', padding: '6px', textAlign: 'right', verticalAlign: 'top', width: '110px'}}>
@@ -1807,7 +1919,9 @@ export default function MasterPurchaseForm() {
         onClose={() => setScanner({ show: false, itemIndex: null })}
         onDetected={(code) => {
           if (scanner.itemIndex !== null) {
-            updateImei(scanner.itemIndex, 0, code);
+            const list = items[scanner.itemIndex]?.imei_list || [];
+            const slot = list.findIndex(v => !String(v || '').trim());
+            updateImei(scanner.itemIndex, slot >= 0 ? slot : 0, code);
             setScanner({ show: false, itemIndex: null });
             toast.success(`📷 IMEI Scanned: ${code}`);
           }

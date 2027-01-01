@@ -234,6 +234,9 @@ class PurchaseInvoiceController extends Controller
             'items.*.warranty'         => 'nullable|string|max:255',
             'items.*.description'      => 'nullable|string',
             'items.*.brand_name'       => 'nullable|string|max:255',
+            // Serial tracking for non-mobile products (earbuds, laptops...) and laptop processor
+            'items.*.has_serial'       => 'nullable|boolean',
+            'items.*.processor'        => 'nullable|string|max:100',
         ]);
 
         // A Manual Rate item is GST-exempt regardless of what the client sent
@@ -323,6 +326,8 @@ class PurchaseInvoiceController extends Controller
                                 'gst_rate'    => $item['gst_rate'] ?? null,
                                 'warranty'    => $item['warranty'] ?? null,
                                 'description' => $item['description'] ?? null,
+                                'has_serial'  => !empty($item['has_serial']) ? true : null,
+                                'processor'   => $item['processor'] ?? null,
                             ],
                             'min_selling_price' => $item['min_selling_price'] ?? null,
                             'max_selling_price' => $item['max_selling_price'] ?? null,
@@ -355,6 +360,8 @@ class PurchaseInvoiceController extends Controller
                         if (isset($item['gst_rate']))    $attrs['gst_rate']    = $item['gst_rate'];
                         if (isset($item['warranty']))    $attrs['warranty']    = $item['warranty'];
                         if (isset($item['description'])) $attrs['description'] = $item['description'];
+                        if (array_key_exists('has_serial', $item) && $item['has_serial'] !== null) $attrs['has_serial'] = (bool) $item['has_serial'];
+                        if (isset($item['processor']))   $attrs['processor']   = $item['processor'];
                         $p->attributes = $attrs;
                         
                         $p->save();
@@ -482,6 +489,9 @@ class PurchaseInvoiceController extends Controller
             'items.*.warranty'         => 'nullable|string|max:255',
             'items.*.description'      => 'nullable|string',
             'items.*.brand_name'       => 'nullable|string|max:255',
+            // Serial tracking for non-mobile products (earbuds, laptops...) and laptop processor
+            'items.*.has_serial'       => 'nullable|boolean',
+            'items.*.processor'        => 'nullable|string|max:100',
         ]);
 
         $data['items'] = $this->forceManualRateGstExempt($data['items']);
@@ -611,6 +621,8 @@ class PurchaseInvoiceController extends Controller
                                 'gst_rate'    => $item['gst_rate'] ?? null,
                                 'warranty'    => $item['warranty'] ?? null,
                                 'description' => $item['description'] ?? null,
+                                'has_serial'  => !empty($item['has_serial']) ? true : null,
+                                'processor'   => $item['processor'] ?? null,
                             ],
                             'min_selling_price' => $item['min_selling_price'] ?? null,
                             'max_selling_price' => $item['max_selling_price'] ?? null,
@@ -646,6 +658,8 @@ class PurchaseInvoiceController extends Controller
                         if (isset($item['gst_rate']))    $attrs['gst_rate']    = $item['gst_rate'];
                         if (isset($item['warranty']))    $attrs['warranty']    = $item['warranty'];
                         if (isset($item['description'])) $attrs['description'] = $item['description'];
+                        if (array_key_exists('has_serial', $item) && $item['has_serial'] !== null) $attrs['has_serial'] = (bool) $item['has_serial'];
+                        if (isset($item['processor']))   $attrs['processor']   = $item['processor'];
                         $p->attributes = $attrs;
 
                         $p->save();
@@ -821,7 +835,7 @@ class PurchaseInvoiceController extends Controller
         if (! $user->hasFullAccess() && $purchaseInvoice->shop_id !== $user->shop_id) {
             return response()->json(['message' => 'Unauthorized'], 403);
         }
-        $purchaseInvoice->load('supplier', 'user', 'items.product');
+        $purchaseInvoice->load('supplier', 'user', 'items.product.category');
         $this->attachReturnedQuantities(collect([$purchaseInvoice]));
         foreach ($purchaseInvoice->items as $item) {
             $item->setRelation('invoice', $purchaseInvoice);

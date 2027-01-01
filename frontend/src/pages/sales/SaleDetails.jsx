@@ -235,12 +235,15 @@ export default function SaleDetails() {
                                               <td className="ps-3 fw-bold text-muted">{i + 1}</td>
                                               <td className="py-2">
                                                   <div className="fw-black text-dark">{getProductFullName(item.product)}</div>
+                                                  {item.product?.attributes?.processor && (
+                                                      <div className="text-muted small fw-bold" style={{ fontSize: '0.8rem' }}>Processor: {item.product.attributes.processor}</div>
+                                                  )}
                                                   {item.description && (
                                                       <div className="text-muted small fw-bold" style={{ fontSize: '0.85rem' }}>{item.description}</div>
                                                   )}
                                                    <div className="mt-1 d-flex flex-wrap gap-2 align-items-center">
                                                        {item.imei ? (
-                                                            <span className="badge bg-dark text-white px-2 py-1" style={{ fontSize: '0.8rem' }}>IMEI: {item.imei}</span>
+                                                            <span className="badge bg-dark text-white px-2 py-1" style={{ fontSize: '0.8rem' }}>{['mobile-new', 'mobile-old'].includes((item.product?.category?.slug || item.product?.category?.name || '').toLowerCase()) ? 'IMEI' : 'S/N'}: {item.imei}</span>
                                                        ) : (
                                                            <span className="text-danger fw-bold x-small border border-danger px-1 rounded">⚠️ IMEI NOT RECORDED</span>
                                                        )}
@@ -438,6 +441,9 @@ export default function SaleDetails() {
                                                   <td>{i + 1}</td>
                                                   <td className="text-start ps-2 py-2">
                                                       <div className="fw-black">{getProductFullName(item.product)}</div>
+                                                      {item.product?.attributes?.processor && (
+                                                          <div className="x-small text-muted fw-bold">Processor: {item.product.attributes.processor}</div>
+                                                      )}
                                                       {item.description && (
                                                           <div className="text-muted small fw-bold" style={{ fontSize: '0.85rem' }}>{item.description}</div>
                                                       )}
