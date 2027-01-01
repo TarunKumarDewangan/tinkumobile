@@ -337,6 +337,8 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ShopScope::class])->grou
     // Full System Sync — throttled to prevent abuse
     Route::get('system/backup', [SystemBackupController::class, 'backup'])->middleware('throttle:60,1');
     Route::post('system/restore-backup', [SystemBackupController::class, 'restoreBackup'])->middleware(['throttle:60,1', 'pin']);
+    Route::get('system/telegram-backup', [SystemBackupController::class, 'telegramStatus']);
+    Route::post('system/telegram-backup', [SystemBackupController::class, 'sendToTelegram'])->middleware('throttle:5,10');
     // Settings
     Route::get('settings', [\App\Http\Controllers\Api\SettingsController::class, 'index']);
     Route::post('settings', [\App\Http\Controllers\Api\SettingsController::class, 'update']);

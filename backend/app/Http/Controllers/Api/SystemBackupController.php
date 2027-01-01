@@ -25,6 +25,38 @@ class SystemBackupController extends Controller
     // Bump this whenever new tables are added to backup so old files are rejected at restore
     private const BACKUP_VERSION = '1.5';
 
+    /** When the last full (Telegram) backup was made, for the backup screen. */
+    public function telegramStatus(Request $request, \App\Services\DatabaseBackupService $backups)
+    {
+        if (!$request->user()->hasFullAccess()) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+        $last = $backups->lastBackup();
+        unset($last['fingerprint']);
+        return response()->json(['last' => $last]);
+    }
+
+    /** Make a full restorable backup right now and send it to the Telegram channel. */
+    public function sendToTelegram(Request $request, \App\Services\DatabaseBackupService $backups)
+    {
+        if (!$request->user()->hasFullAccess()) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+        @set_time_limit(300);
+        // logged first so the backup itself contains this entry
+        \App\Models\ActivityLog::log('SYSTEM_BACKUP_SENT', $request->user(), 'Full backup to Telegram requested from the app');
+        $code = \Illuminate\Support\Facades\Artisan::call('backup:database');
+        $last = $backups->lastBackup();
+        unset($last['fingerprint']);
+        if ($code !== 0 || empty($last['sent'])) {
+            return response()->json([
+                'message' => 'Backup was made on the server but could not be sent to Telegram — check the Telegram bot / channel settings.',
+                'last'    => $last,
+            ], 500);
+        }
+        return response()->json(['message' => 'Backup sent to Telegram', 'last' => $last]);
+    }
+
     public function backup(Request $request)
     {
         if (!$request->user()->hasFullAccess()) {

@@ -118,6 +118,7 @@ export default function DataBackupModal({ isOpen, onClose, onRefresh, title, end
 
       {tab === 'export' ? (
         <div className="px-2">
+          {endpoint === '/system' && <TelegramBackupBox />}
           <div className="mb-4">
             <div className="form-check mb-2">
               <input className="form-check-input" type="radio" name="backupType" id="fullBackup" 
@@ -198,5 +199,50 @@ export default function DataBackupModal({ isOpen, onClose, onRefresh, title, end
         .x-small { font-size: 0.7rem; }
       `}</style>
     </Modal>
+  );
+}
+
+// Full restorable database backup (.sql.gz) that goes to the Telegram backup channel.
+// It also runs by itself every night and every hour of the shop day when data changed.
+function TelegramBackupBox() {
+  const [last, setLast] = useState(null);
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    api.get('/system/telegram-backup').then(r => setLast(r.data.last)).catch(() => {});
+  }, []);
+
+  const sendNow = async () => {
+    setSending(true);
+    try {
+      const { data } = await api.post('/system/telegram-backup', {}, { timeout: 300000 });
+      setLast(data.last);
+      toast.success('✅ Backup sent to Telegram');
+    } catch (e) {
+      if (e.response?.data?.last) setLast(e.response.data.last);
+      toast.error(e.response?.status === 429 ? 'Too many backups — wait a few minutes' : (e.response?.data?.message || 'Backup failed'));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const when = last?.at ? new Date(last.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
+
+  return (
+    <div className="mb-4 p-3 rounded" style={{ background: '#eff6ff', border: '1px solid #bfdbfe' }}>
+      <div className="fw-bold mb-1">📤 Full backup to Telegram</div>
+      <div className="text-muted small mb-2">
+        Complete database file that can bring the whole system back. Sent automatically every night at 11 PM,
+        and every hour from 9 AM to 10 PM when something changed.
+      </div>
+      <div className="small mb-2">
+        {last ? (
+          <>Last backup: <b>{when}</b> · {last.mb} MB · {last.sent ? <span className="text-success fw-bold">sent ✓</span> : <span className="text-danger fw-bold">NOT sent</span>}</>
+        ) : <>Last backup: <b>none yet</b></>}
+      </div>
+      <button className="btn btn-outline-primary btn-sm" onClick={sendNow} disabled={sending}>
+        {sending ? 'Sending… (can take a minute)' : '📤 Send backup to Telegram now'}
+      </button>
+    </div>
   );
 }

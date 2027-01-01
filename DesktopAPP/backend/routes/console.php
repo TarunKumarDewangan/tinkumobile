@@ -25,7 +25,11 @@ Schedule::command('report:promise-to-pay-reminder')->dailyAt('10:00')->timezone(
 Schedule::command('report:pending-balance-group-summary')->dailyAt('09:00')->timezone('Asia/Kolkata');
 
 // Full restorable database backup to the Telegram channel, every night.
-Schedule::command('backup:database')->dailyAt('23:00')->timezone('Asia/Kolkata');
+Schedule::command('backup:database')->dailyAt('23:00')->timezone('Asia/Kolkata')->withoutOverlapping(30);
+// ...and every hour through the shop day, but only when something changed since the
+// last backup — so a lost day never costs more than an hour of entries.
+Schedule::command('backup:database --if-changed')->hourly()->between('9:00', '22:00')
+    ->timezone('Asia/Kolkata')->withoutOverlapping(30);
 
 // Activity logs are kept for a rolling 6-month window.
 Schedule::command('activitylogs:prune')->dailyAt('03:00')->timezone('Asia/Kolkata');

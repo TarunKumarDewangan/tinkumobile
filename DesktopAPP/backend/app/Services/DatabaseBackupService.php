@@ -131,6 +131,42 @@ class DatabaseBackupService
         return $parts;
     }
 
+    /**
+     * A short fingerprint of the data: MySQL's CHECKSUM of every backed-up table.
+     * Same fingerprint = nothing changed since, so a fresh backup can be skipped.
+     * Login tokens are left out (they change on every request).
+     */
+    public function fingerprint(): string
+    {
+        $tables = collect(DB::select("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'"))
+            ->map(fn($r) => array_values((array) $r)[0])
+            ->reject(fn($t) => in_array($t, self::SKIP_TABLES, true) || $t === 'personal_access_tokens')
+            ->values();
+        if ($tables->isEmpty()) return '';
+        $list = $tables->map(fn($t) => '`' . str_replace('`', '``', $t) . '`')->implode(', ');
+        $rows = DB::select("CHECKSUM TABLE {$list}");
+        return md5(collect($rows)->map(fn($r) => $r->Table . ':' . $r->Checksum)->implode('|'));
+    }
+
+    private function statePath(): string
+    {
+        return $this->dir() . '/last-backup.json';
+    }
+
+    /** What the last successful backup was: ['at' (ISO), 'file', 'mb', 'tables', 'rows', 'sent', 'fingerprint'] or null. */
+    public function lastBackup(): ?array
+    {
+        $f = $this->statePath();
+        if (!is_file($f)) return null;
+        $data = json_decode((string) file_get_contents($f), true);
+        return is_array($data) ? $data : null;
+    }
+
+    public function rememberBackup(array $state): void
+    {
+        file_put_contents($this->statePath(), json_encode($state, JSON_PRETTY_PRINT));
+    }
+
     /** Keep only the newest $keep backups on the server. */
     public function prune(int $keep = 7): void
     {
