@@ -244,7 +244,9 @@ class LedgerController extends Controller
         if (!$tx || !in_array($ledger->voucher_type, ['RECEIPT', 'PAYMENT'], true)) return;
         if (!\App\Models\Transaction::isExchangeEntry($tx->payment_mode, $tx->category)) return;
 
-        $ledger->display_type = 'EXCHANGE';
+        // PAYMENT = credit handed to the customer (parked in their wallet);
+        // RECEIPT = that credit spent on a bill.
+        $ledger->display_type = $ledger->voucher_type === 'PAYMENT' ? 'EXCHANGE_CREDIT_GIVEN' : 'EXCHANGE_CREDIT_USED';
         $ledger->particulars = preg_replace('/^(Cash Paid|Cash Received)(?= - |$)/', 'Exchange Credit', (string) $ledger->particulars);
     }
 
@@ -261,6 +263,8 @@ class LedgerController extends Controller
         $mode = strtoupper(trim((string) $tx->payment_mode));
         if ($mode === '') return;
         if ($mode === 'PAYABLE') {
+            // a 2nd-hand phone bought from this party: no money moved, so not a "RECEIPT"
+            if ($tx->category === 'OLD_MOBILE_PURCHASE') $ledger->display_type = 'OLD_MOBILE_PURCHASE';
             // pay-later entry: no money moved (older rows still say "Cash Received/Paid")
             $ledger->particulars = preg_replace('/^Cash (Received|Paid)(?= - |$)/', 'Purchase Recorded (Payable)', (string) $ledger->particulars);
             return;

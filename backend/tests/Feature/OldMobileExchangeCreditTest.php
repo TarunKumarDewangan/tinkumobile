@@ -276,14 +276,14 @@ class OldMobileExchangeCreditTest extends TestCase
         ])->assertStatus(201);
 
         $rows = collect($this->actingAs($user)->getJson("/api/ledgers/statement/{$entity->id}")->assertStatus(200)->json('entries'));
-        $exchange = $rows->firstWhere('display_type', 'EXCHANGE');
-        $this->assertNotNull($exchange, 'exchange row should be labelled EXCHANGE');
+        $exchange = $rows->firstWhere('display_type', 'EXCHANGE_CREDIT_GIVEN');
+        $this->assertNotNull($exchange, 'wallet-credit row should be labelled EXCHANGE_CREDIT_GIVEN');
         $this->assertEquals('PAYMENT', $exchange['voucher_type']); // stored type unchanged — actions still work
         $this->assertStringStartsWith('Exchange Credit - ', $exchange['particulars']);
         $this->assertStringNotContainsString('Cash Paid', $exchange['particulars']);
 
-        // The payable row and real cash rows keep their normal labels.
-        $this->assertTrue($rows->contains(fn ($r) => str_starts_with($r['particulars'], 'Purchase Recorded (Payable)') && empty($r['display_type'])));
+        // The payable row shows as a 2nd hand purchase, not a RECEIPT.
+        $this->assertTrue($rows->contains(fn ($r) => str_starts_with($r['particulars'], 'Purchase Recorded (Payable)') && ($r['display_type'] ?? null) === 'OLD_MOBILE_PURCHASE'));
     }
 
     public function test_edit_keeps_reserve_mode_and_blocks_pulling_back_spent_credit()
