@@ -51,6 +51,8 @@ export default function EntityLedger() {
   const [filterType, setFilterType] = useState('ALL'); 
   const [summary, setSummary] = useState({ overallTotal: 0, receivable: 0, payable: 0 });
   const [showOnlyMobiles, setShowOnlyMobiles] = useState(false);
+  // Off: an exchange shows as one 2nd hand purchase row. On: every entry behind it.
+  const [exchangeDetails, setExchangeDetails] = useState(false);
   const displayedLedger = showOnlyMobiles 
     ? ledger.filter(item => !item.is_non_mobile) 
     : ledger;
@@ -224,7 +226,7 @@ export default function EntityLedger() {
 
   const [visibleItems, setVisibleItems] = useState(50);
 
-  const loadLedger = async (id, name, dates = dateFilter) => {
+  const loadLedger = async (id, name, dates = dateFilter, details = exchangeDetails) => {
     if (!id) return;
     
     setSelectedEntityId(id);
@@ -235,7 +237,8 @@ export default function EntityLedger() {
       const { data } = await api.get(`/ledgers/statement/${id}`, {
         params: {
           start_date: dates.start,
-          end_date: dates.end
+          end_date: dates.end,
+          simple: details ? undefined : 1
         }
       });
       setLedger(data.entries || []);
@@ -463,6 +466,27 @@ export default function EntityLedger() {
                             📱 Only Mobiles
                         </label>
                     </div>
+
+                    {/* Exchange details toggle */}
+                    {!targetEntity?.is_asset_account && (
+                      <div className="form-check form-switch mb-0 me-2 d-inline-flex align-items-center gap-2" title="Show the exchange credit given / used entries behind each 2nd hand purchase">
+                          <input
+                              className="form-check-input"
+                              type="checkbox"
+                              role="switch"
+                              id="exchangeDetailsSwitch"
+                              style={{ cursor: 'pointer', margin: 0 }}
+                              checked={exchangeDetails}
+                              onChange={e => {
+                                setExchangeDetails(e.target.checked);
+                                loadLedger(selectedEntityId, selectedEntityName, dateFilter, e.target.checked);
+                              }}
+                          />
+                          <label className="form-check-label small fw-bold text-muted" htmlFor="exchangeDetailsSwitch" style={{ cursor: 'pointer', userSelect: 'none' }}>
+                              Exchange Details
+                          </label>
+                      </div>
+                    )}
 
                     {/* Date Filters */}
                     <div className="d-flex align-items-center gap-2 bg-light p-1 rounded-pill px-2 border">
@@ -699,6 +723,7 @@ export default function EntityLedger() {
         entityName={selectedEntityName}
         defaultFrom={dateFilter.start}
         defaultTo={dateFilter.end}
+        exchangeDetails={exchangeDetails}
         onClose={() => setShowPdfModal(false)}
       />
 

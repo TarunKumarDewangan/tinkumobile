@@ -300,6 +300,80 @@ class LedgerController extends Controller
     }
 
     /**
+     * Simple view of an exchange deal (display only, nothing is saved). Credit
+     * a 2nd hand purchase put in the wallet ("given", Dr) and the same credit
+     * spent on a bill ("used", Cr) cancel out, so both are dropped and the
+     * purchase row says which bill used it. Equal amounts leave both sides, so
+     * the closing balance never changes. Credit not spent yet keeps its row.
+     *
+     * Which bill used which phone's credit isn't stored: oldest credit is
+     * taken as spent first, over the whole history, so a date filter can't
+     * change the answer. A pair is only folded when all its rows are in view.
+     */
+    private function foldExchangeRows($ledgers, $transactions, $entityId)
+    {
+        $purchaseClass = \App\Models\OldMobilePurchase::class;
+        $history = \App\Models\Transaction::whereIn('category', ['OLD_MOBILE_EXCHANGE', 'EXCHANGE_CREDIT_APPLIED'])
+            ->whereIn('id', Ledger::where('entity_id', $entityId)
+                ->whereIn('voucher_type', ['RECEIPT', 'PAYMENT'])->select('voucher_id'))
+            ->orderBy('transaction_date')->orderBy('id')
+            ->get(['id', 'category', 'amount', 'entity_type', 'entity_id']);
+
+        // Only Reserve mode puts credit in the wallet (old Adjust-mode
+        // purchases can carry a stray "given" row — see exchangeCreditIssues).
+        $reserve = \App\Models\OldMobilePurchase::where('exchange_credit_mode', 'reserve')
+            ->whereIn('id', $history->where('entity_type', $purchaseClass)->pluck('entity_id'))
+            ->pluck('id')->flip();
+        $given = $history->filter(fn ($t) => $t->category === 'OLD_MOBILE_EXCHANGE'
+            && $t->entity_type === $purchaseClass && $reserve->has($t->entity_id))->values();
+        $used = $history->where('category', 'EXCHANGE_CREDIT_APPLIED')->values();
+        $invoiceNos = \App\Models\SaleInvoice::whereIn('id', $used->pluck('entity_id')->filter())->pluck('invoice_no', 'id');
+
+        $rowOf = [];      // transaction id => its row in view
+        $purchaseRow = []; // old mobile purchase id => its row in view
+        foreach ($ledgers as $ledger) {
+            if (!in_array($ledger->voucher_type, ['RECEIPT', 'PAYMENT'], true)) continue;
+            $tx = $transactions[$ledger->voucher_id] ?? null;
+            if (!$tx) continue;
+            $rowOf[$tx->id] = $ledger;
+            if ($tx->category === 'OLD_MOBILE_PURCHASE' && $tx->entity_type === $purchaseClass) {
+                $purchaseRow[$tx->entity_id] = $ledger;
+                $ledger->particulars = preg_replace('/^.*?Old mobile purchase \(payable\): /', 'Old mobile purchase: ', (string) $ledger->particulars);
+            }
+        }
+
+        $notes = [];
+        $g = 0;
+        $givenLeft = $given->map(fn ($t) => (float) $t->amount)->all();
+        foreach ($used as $u) {
+            $left = (float) $u->amount;
+            while ($left > 0.004 && $g < count($givenLeft)) {
+                $part = round(min($left, $givenLeft[$g]), 2);
+                $giver = $given[$g];
+                $givenRow = $rowOf[$giver->id] ?? null;
+                $usedRow = $rowOf[$u->id] ?? null;
+                if ($givenRow && $usedRow && isset($purchaseRow[$giver->entity_id])) {
+                    $givenRow->debit = round((float) $givenRow->debit - $part, 2);
+                    $usedRow->credit = round((float) $usedRow->credit - $part, 2);
+                    $invoiceNo = $invoiceNos[$u->entity_id] ?? null;
+                    $notes[$giver->entity_id][] = '₹' . number_format($part, fmod($part, 1.0) ? 2 : 0) . ' credit used' . ($invoiceNo ? " in Invoice #{$invoiceNo}" : '');
+                }
+                $left = round($left - $part, 2);
+                $givenLeft[$g] = round($givenLeft[$g] - $part, 2);
+                if ($givenLeft[$g] <= 0.004) $g++;
+            }
+        }
+        foreach ($notes as $purchaseId => $lines) {
+            $purchaseRow[$purchaseId]->particulars .= ' · ' . implode(', ', $lines);
+        }
+
+        $exchangeIds = $given->pluck('id')->merge($used->pluck('id'))->flip();
+        return $ledgers->reject(fn ($l) => in_array($l->voucher_type, ['RECEIPT', 'PAYMENT'], true)
+            && $exchangeIds->has($l->voucher_id)
+            && abs((float) $l->debit) < 0.005 && abs((float) $l->credit) < 0.005)->values();
+    }
+
+    /**
      * Get the Ledger Statement for a specific Entity
      */
     public function statement(Request $request, $entityId)
@@ -439,6 +513,10 @@ class LedgerController extends Controller
             // everything else within a group.
             return implode('|', [$ledger->date?->format('Y-m-d'), $groupRecordedAt, $groupKey, $rank, sprintf('%010d', $index)]);
         })->values();
+
+        if ($request->boolean('simple') && !$isAssetAccount) {
+            $ledgers = $this->foldExchangeRows($ledgers, $transactions, $entityId);
+        }
 
         // Calculate running balances
         $runningBalance = $openingBalance;

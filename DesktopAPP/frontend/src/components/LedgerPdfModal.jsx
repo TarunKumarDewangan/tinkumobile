@@ -23,7 +23,7 @@ const MODES = [
  * Download or print one entity's ledger as a Tally-style PDF — the whole
  * ledger, one specific day, or a date range.
  */
-export default function LedgerPdfModal({ show, entityId, entityName, defaultFrom = '', defaultTo = '', onClose }) {
+export default function LedgerPdfModal({ show, entityId, entityName, defaultFrom = '', defaultTo = '', exchangeDetails = false, onClose }) {
   const { user } = useAuth();
   const [state, setState] = useState(null); // lazily seeded from the page's own filter on open
 
@@ -50,7 +50,7 @@ export default function LedgerPdfModal({ show, entityId, entityName, defaultFrom
     set({ busy: action });
     try {
       const { data } = await api.get(`/ledgers/statement/${entityId}`, {
-        params: { start_date: period.from || undefined, end_date: period.to || undefined },
+        params: { start_date: period.from || undefined, end_date: period.to || undefined, simple: exchangeDetails ? undefined : 1 },
       });
       const doc = buildLedgerPdf({
         entity: { ...data.entity, name: data.entity?.name || entityName },
