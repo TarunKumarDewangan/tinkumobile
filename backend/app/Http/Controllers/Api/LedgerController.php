@@ -42,7 +42,7 @@ class LedgerController extends Controller
         $saleIds = $ledgers->where('voucher_type', 'SALE')->pluck('voucher_id')->unique()->filter();
         $purchaseIds = $ledgers->where('voucher_type', 'PURCHASE')->pluck('voucher_id')->unique()->filter();
 
-        $sales = \App\Models\SaleInvoice::whereIn('id', $saleIds)->get()->keyBy('id');
+        $sales = \App\Models\SaleInvoice::with('items.product.category')->whereIn('id', $saleIds)->get()->keyBy('id');
         $purchases = \App\Models\PurchaseInvoice::whereIn('id', $purchaseIds)->get()->keyBy('id');
         $dayTransactions = \App\Models\Transaction::whereIn('id',
                 $ledgers->whereIn('voucher_type', ['RECEIPT', 'PAYMENT'])->pluck('voucher_id')->unique()->filter())
@@ -53,6 +53,9 @@ class LedgerController extends Controller
         $ledgers = $this->groupDaybookByDocument($ledgers);
 
         foreach ($ledgers as $ledger) {
+            if ($ledger->voucher_type === 'SALE' && isset($sales[$ledger->voucher_id])) {
+                $this->labelSaleRow($ledger, $sales[$ledger->voucher_id]);
+            }
             $this->labelExchangeRow($ledger, $dayTransactions[$ledger->voucher_id] ?? null);
             $this->labelPaymentMode($ledger, $dayTransactions[$ledger->voucher_id] ?? null);
             // a bill/repair/recharge row: how its money came in (or went out), mode by mode
@@ -230,6 +233,22 @@ class LedgerController extends Controller
             ->filter(fn($amt) => abs($amt) > 0.004)
             ->map(fn($amt, $mode) => ['mode' => $mode, 'amount' => round($amt, 2)])
             ->values()->all(), $result);
+    }
+
+    /**
+     * Sale rows say what kind of phone was sold: NEW_MOBILE_SALE,
+     * OLD_MOBILE_SALE (2nd hand) or both. Bills with no phone keep "SALE".
+     */
+    private function labelSaleRow($ledger, $invoice): void
+    {
+        $slugs = $invoice->items
+            ->map(fn ($it) => strtolower(optional(optional($it->product)->category)->slug ?? ''))
+            ->unique();
+        $new = $slugs->contains('mobile-new');
+        $old = $slugs->contains('mobile-old');
+        if ($new && $old) $ledger->display_type = 'NEW_AND_OLD_MOBILE_SALE';
+        elseif ($new) $ledger->display_type = 'NEW_MOBILE_SALE';
+        elseif ($old) $ledger->display_type = 'OLD_MOBILE_SALE';
     }
 
     /**
@@ -451,6 +470,7 @@ class LedgerController extends Controller
 
             if ($vType === 'SALE' || $vType === 'SALE_FINANCE') {
                 $invoice = $saleInvoices[$vId] ?? null;
+                if ($invoice && $vType === 'SALE') $this->labelSaleRow($ledger, $invoice);
                 if ($invoice) {
                     $hasMobileItem = false;
                     foreach ($invoice->items as $item) {
