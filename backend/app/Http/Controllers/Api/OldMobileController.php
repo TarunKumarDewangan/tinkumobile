@@ -43,20 +43,10 @@ class OldMobileController extends Controller
         // exchange_credit_amount is how much of purchase_price is credited —
         // null means "the full amount" (a plain full-exchange purchase).
         // Whatever's left (always 0 when is_exchange is off) is cash.
-        $creditAmount = $purchase->is_exchange
-            ? min((float) ($purchase->exchange_credit_amount ?? $purchase->purchase_price), (float) $purchase->purchase_price)
-            : 0;
+        $creditAmount = $purchase->creditAmount();
         $cashAmount = (float) $purchase->purchase_price - $creditAmount;
 
-        $this->transactionService->recordForModel($purchase, [
-            'type'             => 'IN',
-            'category'         => 'OLD_MOBILE_PURCHASE',
-            'amount'           => (float) $purchase->purchase_price,
-            'payment_mode'     => 'PAYABLE',
-            'description'      => "Old mobile purchase (payable): {$purchase->model_name} from " . ($purchase->customer->name ?? 'Customer'),
-            'transaction_date' => $purchase->purchase_date,
-            'shop_id'          => $purchase->shop_id,
-        ]);
+        $this->transactionService->recordForModel($purchase, $purchase->payableLeg());
 
         // Only Reserve mode pulls the credit off the ledger and parks it in
         // the customer's wallet — that's the only case that needs a leg to
@@ -68,15 +58,7 @@ class OldMobileController extends Controller
                 \App\Models\Customer::where('id', $purchase->customer_id)
                     ->increment('exchange_credit_balance', $creditAmount);
             }
-            $this->transactionService->recordForModel($purchase, [
-                'type'             => 'OUT',
-                'category'         => 'OLD_MOBILE_EXCHANGE',
-                'amount'           => $creditAmount,
-                'payment_mode'     => 'EXCHANGE',
-                'description'      => "Kept in customer's wallet for next purchase: {$purchase->model_name} from " . ($purchase->customer->name ?? 'Customer'),
-                'transaction_date' => $purchase->purchase_date,
-                'shop_id'          => $purchase->shop_id,
-            ]);
+            $this->transactionService->recordForModel($purchase, $purchase->walletLeg());
         }
 
         // Pay Later can still carry a part paid on the spot (paid_now_amount):
@@ -716,13 +698,29 @@ class OldMobileController extends Controller
             }
         }
 
-        // A reserved-mode purchase never posted to the ledger — it only lives in
-        // the customer's wallet, so reverse that here (never below 0, in case
-        // some of it was already spent on a sale in the meantime).
-        if ($oldMobilePurchase->is_exchange && $oldMobilePurchase->exchange_credit_mode === 'reserve' && $oldMobilePurchase->customer_id) {
-            $reservedAmount = (float) ($oldMobilePurchase->exchange_credit_amount ?? $oldMobilePurchase->purchase_price);
-            \App\Models\Customer::where('id', $oldMobilePurchase->customer_id)
-                ->update(['exchange_credit_balance' => DB::raw('GREATEST(0, exchange_credit_balance - ' . $reservedAmount . ')')]);
+        return DB::transaction(fn () => $this->deletePurchase($oldMobilePurchase, $user));
+    }
+
+    private function deletePurchase(OldMobilePurchase $oldMobilePurchase, $user)
+    {
+        // Take a Reserve-mode purchase's credit back out of the wallet. If it
+        // isn't all there any more it was spent on a bill — deleting now would
+        // leave that bill discounted for a phone the shop has no record of, so
+        // stop (same rule as update()).
+        $reserved = $oldMobilePurchase->reservedCredit();
+        if ($reserved > 0) {
+            $customer = \App\Models\Customer::withTrashed()->lockForUpdate()->find($oldMobilePurchase->customer_id);
+            $wallet = (float) ($customer->exchange_credit_balance ?? 0);
+            if ($customer && $wallet < $reserved - 0.01) {
+                $bills = \App\Models\SaleInvoice::where('customer_id', $customer->id)
+                    ->where('is_cancelled', false)->where('wallet_credit_used', '>', 0)
+                    ->latest('id')->limit(5)->pluck('invoice_no')->map(fn ($n) => "#{$n}")->implode(', ');
+                return response()->json([
+                    'message' => '₹' . number_format($reserved - $wallet, 2) . " of this phone's exchange credit was already used"
+                        . ($bills ? " on bill {$bills}" : '') . ". Cancel or edit that bill first, then delete this purchase.",
+                ], 422);
+            }
+            $customer?->decrement('exchange_credit_balance', $reserved);
         }
 
         // Delete associated transaction records (individual deletes fire model events → cleans ledger table)

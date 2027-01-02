@@ -15,7 +15,8 @@ const RESOLUTION_LABEL = {
   ignore: '🙈 Ignored',
 };
 
-export default function ExchangeCreditIssues() {
+/** Shown inside Settings > Check; renders nothing there when there is nothing to resolve. */
+export default function ExchangeCreditIssues({ embedded = false }) {
   const { hasFullAccess } = useAuth();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -67,8 +68,10 @@ export default function ExchangeCreditIssues() {
     );
   }
 
+  if (embedded && rows.length === 0) return null;
+
   return (
-    <div className="container-fluid py-3 text-uppercase">
+    <div className={`${embedded ? '' : 'container-fluid py-3 '}text-uppercase`}>
       <div className="mb-3">
         <h2 className="fw-bold mb-0">⚠️ EXCHANGE CREDIT ISSUES</h2>
         <div className="small text-muted fw-normal mt-1" style={{ textTransform: 'none' }}>

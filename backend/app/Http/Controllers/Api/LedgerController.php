@@ -265,7 +265,7 @@ class LedgerController extends Controller
 
         // PAYMENT = credit handed to the customer (parked in their wallet);
         // RECEIPT = that credit spent on a bill.
-        $ledger->display_type = $ledger->voucher_type === 'PAYMENT' ? 'EXCHANGE_CREDIT_GIVEN' : 'EXCHANGE_CREDIT_USED';
+        $ledger->display_type = $tx->category === 'EXCHANGE_CREDIT_CORRECTION' ? 'EXCHANGE_CREDIT_CORRECTION' : ($ledger->voucher_type === 'PAYMENT' ? 'EXCHANGE_CREDIT_GIVEN' : 'EXCHANGE_CREDIT_USED');
         $ledger->particulars = preg_replace('/^(Cash Paid|Cash Received)(?= - |$)/', 'Exchange Credit', (string) $ledger->particulars);
     }
 

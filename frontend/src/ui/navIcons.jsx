@@ -48,7 +48,7 @@ const BY_PATH = {
   '/admin/role-permissions': KeyRound,
   '/admin/security-settings': ShieldCheck,
   '/admin/activity-logs': History,
-  '/admin/exchange-credit-issues': AlertTriangle,
+  '/admin/data-check': AlertTriangle,
   '/admin/trash': Trash2,
   '/admin/attendance-report': CalendarCheck,
   '/admin/imei-audit': ScanSearch,

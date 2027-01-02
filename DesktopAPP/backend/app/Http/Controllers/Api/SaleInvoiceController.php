@@ -1059,6 +1059,9 @@ class SaleInvoiceController extends Controller
             $pakka->invoice_no    = $newInvoiceNo;
             $pakka->bill_type     = 'pakka';
             $pakka->parent_bill_id = $saleInvoice->id;
+            // The exchange credit was drawn once, by the kaccha bill — copying it
+            // here would hand it back twice if both bills are later cancelled.
+            $pakka->wallet_credit_used = 0;
             $pakka->save();
 
             foreach ($saleInvoice->items as $item) {
@@ -1172,6 +1175,9 @@ class SaleInvoiceController extends Controller
             if ($saleInvoice->wallet_credit_used > 0 && $saleInvoice->customer_id) {
                 \App\Models\Customer::where('id', $saleInvoice->customer_id)
                     ->increment('exchange_credit_balance', $saleInvoice->wallet_credit_used);
+                // Given back once — a bill restored from Trash must not give it back again.
+                $saleInvoice->wallet_credit_used = 0;
+                $saleInvoice->saveQuietly();
             }
             // Deleting the invoice is a real SQL DELETE for financePlan's sake, but
             // SaleInvoice itself uses SoftDeletes — a soft delete never fires the DB's

@@ -300,6 +300,11 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\ShopScope::class])->grou
     Route::get('imei-audit', [ImeiAuditController::class, 'index']);
     Route::post('imei-audit/fix', [ImeiAuditController::class, 'fix']);
 
+    // Check — finds records whose exchange credit / ledger entries don't add up
+    Route::get('data-check', [\App\Http\Controllers\Api\DataCheckController::class, 'index']);
+    Route::post('data-check/fix', [\App\Http\Controllers\Api\DataCheckController::class, 'fix'])->middleware('pin');
+    Route::post('data-check/ignore', [\App\Http\Controllers\Api\DataCheckController::class, 'ignore']);
+
     // Duplicate Finder — finds transactions likely created by an overlapping edit/save request
     Route::get('duplicate-finder', [\App\Http\Controllers\Api\DuplicateFinderController::class, 'index']);
     Route::post('duplicate-finder/fix', [\App\Http\Controllers\Api\DuplicateFinderController::class, 'fix']);

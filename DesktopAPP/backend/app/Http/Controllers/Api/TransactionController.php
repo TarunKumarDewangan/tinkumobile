@@ -170,9 +170,20 @@ class TransactionController extends Controller
         // actually sticks: editing the sale's payment fields, which updates
         // both the source and its transactions together.
         $regeneratedOnSaleEdit = ['SALE_INCOME', 'FINANCE_INCOME', 'SHOP_FINANCE_DOWN_PAYMENT', 'EXCHANGE_CREDIT_APPLIED'];
-        if ($transaction->entity_type === \App\Models\SaleInvoice::class && in_array($transaction->category, $regeneratedOnSaleEdit)) {
+        if ($transaction->entity_type === \App\Models\SaleInvoice::class && in_array($transaction->category, $regeneratedOnSaleEdit)
+            // A cancelled/deleted bill is never edited again, so its leftovers may be removed here.
+            && \App\Models\SaleInvoice::where('id', $transaction->entity_id)->where('is_cancelled', false)->exists()) {
             return response()->json([
                 'message' => 'This entry is generated from the sale invoice\'s own payment details and will reappear the next time that sale is edited. Edit the sale invoice itself (reduce the amount paid / down payment there) instead of deleting this entry directly.',
+            ], 422);
+        }
+
+        // Same for a 2nd hand purchase's own rows: removing them here leaves the
+        // phone, its stock and the customer's exchange wallet untouched, so the
+        // ledger stops explaining where that credit came from.
+        if (!$transaction->trashed() && $this->belongsToOldMobilePurchase($transaction, ['OLD_MOBILE_PURCHASE', 'OLD_MOBILE_EXCHANGE', 'OLD_MOBILE_PURCHASE_PAYMENT'])) {
+            return response()->json([
+                'message' => 'This entry belongs to a 2nd hand mobile purchase. Edit or delete that purchase from Old/2nd Mobile > Purchase instead of deleting this entry.',
             ], 422);
         }
 
@@ -200,11 +211,25 @@ class TransactionController extends Controller
         return response()->json(['message' => 'Transaction deleted']);
     }
 
+    /** True when this is one of the given rows of a 2nd hand purchase that still exists. */
+    private function belongsToOldMobilePurchase(Transaction $transaction, array $categories): bool
+    {
+        return $transaction->entity_type === \App\Models\OldMobilePurchase::class
+            && in_array($transaction->category, $categories, true)
+            && \App\Models\OldMobilePurchase::whereKey($transaction->entity_id)->exists();
+    }
+
     public function update(Request $request, Transaction $transaction)
     {
         $user = $request->user();
         if (!$user->hasFullAccess()) {
             return response()->json(['message' => 'Only Admin/Owner can update transactions'], 403);
+        }
+
+        if ($this->belongsToOldMobilePurchase($transaction, ['OLD_MOBILE_PURCHASE', 'OLD_MOBILE_EXCHANGE'])) {
+            return response()->json([
+                'message' => 'This entry belongs to a 2nd hand mobile purchase. Edit that purchase from Old/2nd Mobile > Purchase instead.',
+            ], 422);
         }
 
         $data = $request->validate([
