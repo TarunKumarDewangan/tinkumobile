@@ -549,3 +549,6 @@ label.fw-semibold { color: #334155; }
 /* Airtel Reports Page */
 .airtel-reports-page .cursor-pointer { cursor: pointer; user-select: none; }
 .airtel-reports-page .cursor-pointer:hover { background-color: rgba(0,0,0,0.02); }
+
+/* Entity Manager: party name opens its ledger */
+.entity-name-link:hover { text-decoration: underline !important; color: var(--bs-primary, #4f46e5) !important; }

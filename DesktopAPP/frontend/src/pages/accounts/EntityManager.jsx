@@ -233,7 +233,7 @@ export default function EntityManager() {
                 <tr key={e.id}>
                   <td className="ps-4 fw-bold text-muted">{idx + 1}</td>
                   <td>
-                    <div className="fw-bold">{e.name} <span className="small text-muted fw-normal">({e.type})</span></div>
+                    <div className="fw-bold"><Link to={`/accounts/entity-ledger?id=${e.id}&name=${encodeURIComponent(e.name)}`} className="text-reset text-decoration-none entity-name-link" title="Open ledger">{e.name}</Link> <span className="small text-muted fw-normal">({e.type})</span></div>
                     {e.address && <div className="x-small text-muted">📍 {e.address}</div>}
                     {e.description && <div className="x-small text-muted">{e.description}</div>}
                   </td>
